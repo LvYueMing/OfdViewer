@@ -334,8 +334,6 @@ TestResults/
 *.~SQL 
 *.~sql
 plb/
-/HSSQL/table_alter/v6.5/data_element_partogram.sql
-/HSSQL/table_alter/v7.7/case_page1_verification.~sql
 
 publish/
 OFD-File/
