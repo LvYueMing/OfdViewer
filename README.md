@@ -6,7 +6,7 @@ OFD Viewer 是一个基于 .NET 的 OFD（Open Fixed-layout Document）文档处
 
 项目架构目标是通过同一套模型、归档、读写和渲染链路同时支持通用 OFD 与 OFD-H。OFD-H 应作为统一规范配置框架中的一种文档配置和规则集实现，不维护独立的 OFD-H 专版；当前 OFD-H 符合性能力仍在建设中。
 
-项目以 GB/T 33190-2016《电子文件存储与交换格式 版式文档》和 GM/T 0031-2014《安全电子签章密码技术规范》为主要标准依据，标准文件和配套 XSD 位于 `Doc/`。
+项目以 GB/T 33190-2016《电子文件存储与交换格式 版式文档》和 GM/T 0031-2014《安全电子签章密码技术规范》为主要标准依据。OFD-H 对照 GB/T 48666-2026《电子病历版式文档技术要求》。[文档索引](Doc/README.md)
 
 ## 二、主要能力
 
@@ -29,7 +29,7 @@ OFD Viewer 是一个基于 .NET 的 OFD（Open Fixed-layout Document）文档处
 - `OfdViewer.WinForm/`：`net9.0-windows` Windows Forms 查看控件。
 - `OfdViewer.WinForm.Test/`：`net9.0-windows` WinForms 手工宿主程序。
 - `SkiaSharpExperiment/`：`net9.0-windows` 渲染实验程序。
-- `Doc/`：OFD 标准、签章规范和 XSD。
+- `Doc/` 存放正式规范、历史草案、XSD 和项目评估。[文档索引](Doc/README.md)
 
 根目录的 `OfdViewer.csproj` 是不含业务代码的空壳项目；主类库项目文件是 `OfdViewer/OfdViewer.csproj`。
 
