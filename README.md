@@ -4,6 +4,8 @@
 
 OFD Viewer 是一个基于 .NET 的 OFD（Open Fixed-layout Document）文档处理与查看项目，用于读取、解析、创建、写入和渲染 OFD 文档。
 
+项目架构目标是通过同一套模型、归档、读写和渲染链路同时支持通用 OFD 与 OFD-H。OFD-H 应作为统一规范配置框架中的一种文档配置和规则集实现，不维护独立的 OFD-H 专版；当前 OFD-H 符合性能力仍在建设中。
+
 项目以 GB/T 33190-2016《电子文件存储与交换格式 版式文档》和 GM/T 0031-2014《安全电子签章密码技术规范》为主要标准依据，标准文件和配套 XSD 位于 `Doc/`。
 
 ## 二、主要能力
@@ -27,7 +29,7 @@ OFD Viewer 是一个基于 .NET 的 OFD（Open Fixed-layout Document）文档处
 - `OfdViewer.WinForm/`：`net9.0-windows` Windows Forms 查看控件。
 - `OfdViewer.WinForm.Test/`：`net9.0-windows` WinForms 手工宿主程序。
 - `SkiaSharpExperiment/`：`net9.0-windows` 渲染实验程序。
-- `Doc/`：OFD 标准、签章规范、XSD 和项目评估文档。
+- `Doc/`：OFD 标准、签章规范和 XSD。
 
 根目录的 `OfdViewer.csproj` 是不含业务代码的空壳项目；主类库项目文件是 `OfdViewer/OfdViewer.csproj`。
 
@@ -121,7 +123,7 @@ dotnet test OfdViewer.Test/OfdViewer.Tests.csproj --filter "FullyQualifiedName~O
 
 ## 八、开发约定
 
-仓库级开发、测试、OFD 路径、渲染、电子签章和 Git 规则见 `AGENTS.md`。项目现状、风险和整改顺序见 `Architecture/项目评估结果.md`。
+仓库级开发、测试、OFD 路径、渲染、电子签章和 Git 规则见 `AGENTS.md`。
 
 提交 Pull Request 前应完成：
 
