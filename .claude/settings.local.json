@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(find /d/MySoft/GitHub/OfdViewer -name \".gitignore\" -exec head -30 {} \\\\;)"
+    ]
+  }
+}

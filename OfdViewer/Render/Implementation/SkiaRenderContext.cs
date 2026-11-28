@@ -587,7 +587,7 @@ namespace OFDViewer.Render.Implementation
             if (_canvas == null || string.IsNullOrEmpty(text)) return;
 
             // 创建缓存键
-            string typefaceKey = $"{style.FontFamily}_{style.FontWeight}_{style.Italic}";
+            string typefaceKey = $"{(ResourceManager as ResourceManager)?.TemplateId}_{style.FontFilePath}_{style.FontFamily}_{style.FontWeight}_{style.Italic}";
             string fontKey = $"{typefaceKey}_{style.FontSize}_{style.HScale}";
 
             SKTypeface skTypeface = null;
@@ -688,7 +688,7 @@ namespace OFDViewer.Render.Implementation
             if (_canvas == null || glyphs == null || glyphs.Length == 0) return;
 
             // 创建缓存键
-            string typefaceKey = $"{style.FontFamily}_{style.FontWeight}_{style.Italic}";
+            string typefaceKey = $"{(ResourceManager as ResourceManager)?.TemplateId}_{style.FontFilePath}_{style.FontFamily}_{style.FontWeight}_{style.Italic}";
             string fontKey = $"{typefaceKey}_{style.FontSize}_{style.HScale}";
 
             SKTypeface skTypeface = null;

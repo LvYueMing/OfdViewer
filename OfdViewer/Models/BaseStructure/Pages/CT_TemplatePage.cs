@@ -46,6 +46,7 @@ namespace OFDViewer.Models.BaseStructure.Pages
             get => ZOrder.ToString();
             set => ZOrder = EnumHelper.ParseEnum<LayerType>(value);
         }
+        [XmlIgnore]
         public LayerType ZOrder { get; set; } = LayerType.Background;
 
         /// <summary>

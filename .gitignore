@@ -340,5 +340,7 @@ OFD-File/
 .vscode/
 .trae/
 *.md
+!/Doc/README.md
+!/Doc/开发文档/**/*.md
 Docs/
 

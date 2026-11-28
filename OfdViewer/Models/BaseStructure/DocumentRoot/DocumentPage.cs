@@ -26,8 +26,9 @@ namespace OFDViewer.Models.BaseStructure.DocumentRoot
         /// <summary>
         /// 页标识（内部使用）
         /// </summary>
+        // internal 让同一类库中的 OFDDocument.NewPageDoc() 能在创建页面时分配 ID
         [XmlIgnore]
-        public ST_ID ID { get; private set; }
+        public ST_ID ID { get; internal set; }
 
 
         /// <summary>

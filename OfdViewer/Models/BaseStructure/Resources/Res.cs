@@ -41,13 +41,25 @@ namespace OFDViewer.Models.BaseStructure.Resources
         /// 为“./Res”, 表明该资源文件中所有数据文件的默认存储位置在当前路径的 Res 目录下
         /// 必选
         /// </summary>
-        [XmlAttribute("BaseLoc", Namespace = Constants.OFD_NAMESPACE_URI)]
+        [XmlAttribute("BaseLoc", Namespace = "")]
         [XmlRequired(ErrorMsg = "BaseLoc 属性为必选项，且不能为空")]
         public string BaseLocString
         {
             get { return BaseLoc.ToString(); }
             set { BaseLoc = value; }
         }
+
+        /// <summary>
+        /// 读取旧版程序写出的带 OFD 命名空间的 BaseLoc 属性，并将其值赋给资源存储路径。
+        /// 此属性只用于读取旧文件，写入时使用不带命名空间的 BaseLoc 属性。
+        /// </summary>
+        [XmlAttribute("BaseLoc", Namespace = Constants.OFD_NAMESPACE_URI)]
+        public string LegacyBaseLoc
+        {
+            get => null;
+            set => BaseLocString = value;
+        }
+
         [XmlIgnore]
         public ST_Loc BaseLoc { get; set; }
         

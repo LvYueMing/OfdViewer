@@ -21,7 +21,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="..\Doc\*.xsd"
+    <None Include="..\Doc\正式标准\XML模式\*.xsd"
           Link="Schemas\%(Filename)%(Extension)"
           CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

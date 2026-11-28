@@ -79,7 +79,7 @@ namespace OFDViewer.Parse
             set
             {
                 _templateFilePath = value;
-                TemplateIndex = int.Parse(Regex.Match(value, @"Tpl_(\d+)").Groups[1].Value);
+                TemplateIndex = int.TryParse(Regex.Match(value, @"Tpl_(\d+)").Groups[1].Value, out int index) ? index : -1;
             }
         }
 
@@ -100,7 +100,7 @@ namespace OFDViewer.Parse
             {
                 if (string.IsNullOrEmpty(_templateResFilePath))
                 {
-                    _templateResFilePath = Constants.GetFilePath(Constants.Template_TemplateResFile, BelongDocIndex, (int)TemplateId);
+                    _templateResFilePath = Path.Combine(TemplateDirectoryPath, "TemplateRes.xml");
                 }
                 return _templateResFilePath;
             }
@@ -128,7 +128,7 @@ namespace OFDViewer.Parse
                 throw new ArgumentNullException(nameof(belongDocPath), "所属文档路径不能为空");
             }
             BelongDocPath = belongDocPath;
-            BelongDocIndex = int.Parse(Regex.Match(belongDocPath, @"Doc_(\d+)").Groups[1].Value);
+            BelongDocIndex = int.TryParse(Regex.Match(belongDocPath, @"Doc_(\d+)").Groups[1].Value, out int index) ? index : -1;
             TemplatePage = new Page();
         }
     }

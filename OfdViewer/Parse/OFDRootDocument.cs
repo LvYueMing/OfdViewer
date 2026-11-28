@@ -33,7 +33,21 @@ namespace OFDViewer.Parse
         /// </summary>
         public List<OFDDocument> Docs { get; set; } = new List<OFDDocument>();
 
-        //文档数量属性
+        /// <summary>
+        /// 附件、标引正文等文件，键为相对于包根目录的路径。
+        /// 旧写入器只写自己处理的模型和已加载的资源。另存时有了这份字典，就能把这些文件一并写回。新建文档时也可以往这里添加附件正文
+        /// </summary>
+        public Dictionary<string, byte[]> AdditionalFiles { get; } = new(StringComparer.Ordinal);
+        // OFD.xml、页面描述等已解析 XML 文件的原始字节
+        // 如果模型没有修改，另存时直接写回原始字节，保留原文件中的格式、注释等内容
+        internal Dictionary<string, byte[]> OriginalXml { get; } = new(StringComparer.Ordinal);
+        // 刚读取时，各 XML 模型重新序列化后的 SHA-256 摘要
+        // 保存时用相同方式再算一次并比较。摘要相同，就可以使用 OriginalXml；摘要不同，就写出修改后的模型
+        internal Dictionary<string, byte[]> OriginalModelHashes { get; } = new(StringComparer.Ordinal);
+        // 仍然打开的原始 OFD 归档引用
+        // OFD 归档引用	使用 detachFiles: false 时，资源可从源包按需读取，另存时也可以从源包复制原始条目。这种方式要求读取器保持打开
+        internal OFDArchive SourceArchive { get; set; }
+
         public int DocCount => Docs.Count;
 
         /// <summary>

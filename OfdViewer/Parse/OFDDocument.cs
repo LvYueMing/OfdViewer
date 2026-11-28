@@ -125,8 +125,15 @@ namespace OFDViewer.Parse
         /// <summary>
         /// 归档文件引用，用于延迟加载资源文件
         /// 解析时保存归档引用，使用时从归档读取资源文件
+        /// 通过 ResourceArchive 从源包按需读取，读取器须保持打开
         /// </summary>
         internal OFDArchive ResourceArchive { get; set; }
+
+        /// <summary>
+        /// 解析时从源归档复制到内存的文件集合，键为相对于 OFD 包根目录的路径。
+        /// 关闭读取器后，仍可通过此集合查找图像、字体等资源文件。
+        /// </summary>
+        internal IReadOnlyDictionary<string, byte[]> DetachedFiles { get; set; }
 
         /// <summary>
         /// 缓存锁，用于线程安全的缓存操作
@@ -223,7 +230,7 @@ namespace OFDViewer.Parse
                 if (string.IsNullOrEmpty(DocDirectoryPath))
                     return Constants.GetFilePath(Constants.Signs_SignaturesFile, DocIndex);
 
-                return Path.Combine(SignsDirectoryPath, "Signatures.xml");
+                return Path.Combine(_signsDirectoryPath ?? Path.Combine(DocDirectoryPath, "Signs"), "Signatures.xml");
             }
             set => _signsFilePath = value;
         }
@@ -267,14 +274,14 @@ namespace OFDViewer.Parse
                     return _annotationsFilePath;
 
                 // 解析时：从 Document.Annotations 读取
-                if (Document?.Annotations != null)
+                if (!string.IsNullOrEmpty(Document?.Annotations.Path) && Document.Annotations.Path != ".")
                     return Document.Annotations.GetAbsolutePath(DocDirectoryPath).Path;
 
                 // 新建时：使用默认路径
                 if (string.IsNullOrEmpty(DocDirectoryPath))
                     return Constants.GetFilePath(Constants.Annots_AnnotationsFile, DocIndex);
 
-                return Path.Combine(AnnotsDirectoryPath, "Annotations.xml");
+                return Path.Combine(_annotsDirectoryPath ?? Path.Combine(DocDirectoryPath, "Annots"), "Annotations.xml");
             }
             set => _annotationsFilePath = value;
         }
@@ -318,14 +325,14 @@ namespace OFDViewer.Parse
                     return _customTagsFilePath;
 
                 // 解析时：从 Document.CustomTags 读取
-                if (Document?.CustomTags != null)
+                if (!string.IsNullOrEmpty(Document?.CustomTags.Path) && Document.CustomTags.Path != ".")
                     return Document.CustomTags.GetAbsolutePath(DocDirectoryPath).Path;
 
                 // 新建时：使用默认路径
                 if (string.IsNullOrEmpty(DocDirectoryPath))
                     return Constants.GetFilePath(Constants.Tags_CustomTagsFile, DocIndex);
 
-                return Path.Combine(TagsDirectoryPath, "CustomTags.xml");
+                return Path.Combine(_tagsDirectoryPath ?? Path.Combine(DocDirectoryPath, "Tags"), "CustomTags.xml");
             }
             set => _customTagsFilePath = value;
         }
@@ -369,14 +376,14 @@ namespace OFDViewer.Parse
                     return _extensionsFilePath;
 
                 // 解析时：从 Document.Extensions 读取
-                if (Document?.Extensions != null)
+                if (!string.IsNullOrEmpty(Document?.Extensions.Path) && Document.Extensions.Path != ".")
                     return Document.Extensions.GetAbsolutePath(DocDirectoryPath).Path;
 
                 // 新建时：使用默认路径
                 if (string.IsNullOrEmpty(DocDirectoryPath))
                     return Constants.GetFilePath(Constants.Exts_ExtensionsFile, DocIndex);
 
-                return Path.Combine(ExtsDirectoryPath, "Extensions.xml");
+                return Path.Combine(_extsDirectoryPath ?? Path.Combine(DocDirectoryPath, "Exts"), "Extensions.xml");
             }
             set => _extensionsFilePath = value;
         }
@@ -420,14 +427,14 @@ namespace OFDViewer.Parse
                     return _attachmentsFilePath;
 
                 // 解析时：从 Document.Attachments 读取
-                if (Document?.Attachments != null)
+                if (!string.IsNullOrEmpty(Document?.Attachments.Path) && Document.Attachments.Path != ".")
                     return Document.Attachments.GetAbsolutePath(DocDirectoryPath).Path;
 
                 // 新建时：使用默认路径
                 if (string.IsNullOrEmpty(DocDirectoryPath))
                     return Constants.GetFilePath(Constants.Attachs_AttachmentsFile, DocIndex);
 
-                return Path.Combine(AttachsDirectoryPath, "Attachments.xml");
+                return Path.Combine(_attachsDirectoryPath ?? Path.Combine(DocDirectoryPath, "Attachs"), "Attachments.xml");
             }
             set => _attachmentsFilePath = value;
         }
@@ -593,6 +600,7 @@ namespace OFDViewer.Parse
 
             // 设置页面序号
             pageDoc.BelongDocIndex = DocIndex;
+            pageDoc.PageIndex = newPageIndex;
 
 
             // 创建并添加对应的DocumentPage对象到Document.Pages集合中
@@ -605,7 +613,10 @@ namespace OFDViewer.Parse
                 documentPage.BaseLoc = new ST_Loc($"Pages/Page_{newPageIndex}/Content.xml");
 
                 // 添加到Document.Pages集合
+                documentPage.ID = Math.Max((uint)documentPage.ID, checked((uint)Document.CommonData.MaxUnitID + 1));
                 Document.Pages.Add(documentPage);
+                pageDoc.PageId = documentPage.ID;
+                Document.CommonData.MaxUnitID = documentPage.ID;
             }
 
             // 添加页面对象
@@ -668,12 +679,17 @@ namespace OFDViewer.Parse
             // 计算新的模板页序号（当前模板页数量，从0开始）
             int newTemplateIndex = TemplateDocs.Count;
 
-            var templateDoc = new TemplateDocument();
-
-            // 设置模板页序号
-            templateDoc.BelongDocIndex = DocIndex;
-
-            // 添加模板页对象
+            var id = Math.Max((uint)ST_ID.CreateNew(), checked((uint)Document.CommonData.MaxUnitID + 1));
+            var relativePath = $"Tpls/Tpl_{newTemplateIndex}/Content.xml";
+            var templateDoc = new TemplateDocument
+            {
+                BelongDocIndex = DocIndex,
+                TemplateId = id,
+                TemplateFilePath = ST_Loc.GetAbsolutePath(relativePath, DocDirectoryPath).Path
+            };
+            Document.CommonData.TemplatePage ??= [];
+            Document.CommonData.TemplatePage.Add(new CT_TemplatePage { ID = id, BaseLoc = relativePath });
+            Document.CommonData.MaxUnitID = id;
             TemplateDocs.Add(templateDoc);
         }
 
@@ -778,7 +794,7 @@ namespace OFDViewer.Parse
         public object GetTemplateResource(int templateId, string resourceId, ResourceType resourceType, ResourceLocation location = ResourceLocation.Auto)
         {
             // 获取模版页面对象
-            TemplateDocument templateDoc = TemplateDocs?.FirstOrDefault(t => t.TemplateId == templateId);
+            TemplateDocument templateDoc = TemplateDocs?.FirstOrDefault(t => t.TemplateId == unchecked((uint)templateId));
             if (templateDoc == null) return null;
 
             // 按照指定位置或自动搜索顺序查找资源
@@ -819,7 +835,7 @@ namespace OFDViewer.Parse
         public T GetTemplateResource<T>(int templateId, string resourceId, ResourceLocation location = ResourceLocation.Auto)
         {
             // 获取模版页面对象
-            TemplateDocument templateDoc = TemplateDocs?.FirstOrDefault(t => t.TemplateId == templateId);
+            TemplateDocument templateDoc = TemplateDocs?.FirstOrDefault(t => t.TemplateId == unchecked((uint)templateId));
             if (templateDoc == null) return default(T);
 
             // 按照指定位置或自动搜索顺序查找资源
@@ -909,13 +925,13 @@ namespace OFDViewer.Parse
                 var font = fontsCollection?.ofdFonts.FirstOrDefault(f => f.ID.ToString() == resourceId);
                 return (T)(object)font;
             }
-            else if (typeof(T) == typeof(ColorSpace))
+            else if (typeof(T) == typeof(ColorSpace) || typeof(T) == typeof(Models.PageDesc.Colors.CT_ColorSpace))
             {
                 var colorSpacesCollection = res.ResItems.OfType<ColorSpaces>().FirstOrDefault();
                 var colorSpace = colorSpacesCollection?.colorSpaces?.FirstOrDefault(c => c.ID.ToString() == resourceId);
                 return (T)(object)colorSpace;
             }
-            else if (typeof(T) == typeof(DrawParam))
+            else if (typeof(T) == typeof(DrawParam) || typeof(T) == typeof(Models.PageDesc.DrawParams.CT_DrawParam))
             {
                 var drawParamsCollection = res.ResItems.OfType<DrawParams>().FirstOrDefault();
                 var drawParam = drawParamsCollection?.drawParams?.FirstOrDefault(d => d.ID.ToString() == resourceId);
@@ -1123,65 +1139,28 @@ namespace OFDViewer.Parse
         public byte[] GetTemplateResourceFile(int templateId, string filePath, ResourceLocation location = ResourceLocation.Auto)
         {
             // 获取模版页面对象
-            TemplateDocument templateDoc = TemplateDocs?.FirstOrDefault(t => t.TemplateId == templateId);
+            TemplateDocument templateDoc = TemplateDocs?.FirstOrDefault(t => t.TemplateId == unchecked((uint)templateId));
             if (templateDoc == null) return null;
 
-            // 构建完整的文件路径
-            string fullResFilePath = templateDoc.TemplateRes?.BaseLoc == null
-                ? filePath
-                : ST_Loc.GetAbsolutePath(filePath, templateDoc.TemplateRes.BaseLocString).Path;
-
-            // 按照指定位置或自动搜索顺序查找资源文件
-            switch (location)
+            if (location is ResourceLocation.Auto or ResourceLocation.Template)
             {
-                case ResourceLocation.Template:
-                    // 构建完整的文件路径
-                    if (templateDoc.TemplateResFiles != null && templateDoc.TemplateResFiles.TryGetValue(fullResFilePath, out byte[] templateContent))
-                    {
-                        return templateContent;
-                    }
-                    return null;
-
-                case ResourceLocation.Document:
-                case ResourceLocation.Public:
-                case ResourceLocation.Auto:
-                default:
-                    // 自动搜索顺序：Template -> Document
-                    if (templateDoc.TemplateResFiles != null && templateDoc.TemplateResFiles.TryGetValue(fullResFilePath, out byte[] templateFileContent))
-                    {
-                        return templateFileContent;
-                    }
-                    // 构建完整的文件路径
-                    fullResFilePath = ST_Loc.GetAbsolutePath(filePath, ResDirectoryPath).Path;
-
-                    // 延迟加载：先检查缓存
-                    if (ResFiles != null && ResFiles.TryGetValue(fullResFilePath, out byte[] cachedContent))
-                    {
-                        return cachedContent;
-                    }
-
-                    // 缓存未命中，从归档文件加载
-                    byte[] fileContent = LoadResourceFileFromArchive(fullResFilePath);
-
-                    // 缓存结果
-                    if (fileContent != null)
-                    {
-                        lock (_cacheLock)
-                        {
-                            if (ResFiles == null)
-                            {
-                                ResFiles = new Dictionary<string, byte[]>();
-                            }
-
-                            if (!ResFiles.ContainsKey(filePath))
-                            {
-                                ResFiles[filePath] = fileContent;
-                            }
-                        }
-                    }
-
-                    return fileContent;
+                string directory = PackageParts.ResourceDirectory(templateDoc.TemplateResFilePath, templateDoc.TemplateRes?.BaseLocString);
+                string path = ST_Loc.GetAbsolutePath(filePath, directory).Path;
+                if (templateDoc.TemplateResFiles != null &&
+                    (templateDoc.TemplateResFiles.TryGetValue(filePath, out var bytes) ||
+                     templateDoc.TemplateResFiles.TryGetValue(path, out bytes))) return bytes;
+                var local = LoadResourceFileFromArchive(path);
+                if (local != null || location == ResourceLocation.Template) return local;
             }
+            if (ResFiles != null && ResFiles.TryGetValue(filePath, out var shared)) return shared;
+            foreach (var (resource, indexPath) in new[] { (DocumentResource, DocumentResourceFilePath), (PublicResource, PublicResourceFilePath) })
+            {
+                if (resource == null) continue;
+                var directory = PackageParts.ResourceDirectory(indexPath, resource.BaseLocString);
+                var bytes = LoadResourceFileFromArchive(ST_Loc.GetAbsolutePath(filePath, directory).Path);
+                if (bytes != null) return bytes;
+            }
+            return LoadResourceFileFromArchive(ST_Loc.GetAbsolutePath(filePath, ResDirectoryPath).Path);
         }
 
         /// <summary>
@@ -1211,6 +1190,8 @@ namespace OFDViewer.Parse
                 return null;
             
             // 检查归档引用是否存在
+            if (DetachedFiles != null)
+                return DetachedFiles.TryGetValue(fullFilePath.Replace('\\', '/').TrimStart('/'), out var bytes) ? bytes : null;
             if (ResourceArchive == null)
                 return null;
             

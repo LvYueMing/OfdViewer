@@ -74,7 +74,11 @@ namespace OFDViewer.Parse
         /// <returns>解析后的OFDDocument</returns>
         /// <exception cref="ObjectDisposedException">对象已释放</exception>
         /// <exception cref="InvalidOperationException">解析失败</exception>
-        public OFDRootDocument ParseOFDDocument()
+        public OFDRootDocument ParseOFDDocument() => ParseOFDDocument(detachFiles: true);
+
+        /// <summary>解析文档。默认保留独立的文件内容，以便关闭读取器后另存。</summary>
+        /// <param name="detachFiles">false 表示按需读取源归档，读取资源及另存时须保持读取器打开。</param>
+        public OFDRootDocument ParseOFDDocument(bool detachFiles)
         {
             EnsureNotDisposed();
 
@@ -117,6 +121,13 @@ namespace OFDViewer.Parse
                 ofdRootDocument.RootOfd = rootOfd;
                 ofdRootDocument.Docs = ofdDocs;
 
+                // 登记已解析的文档内容及其包内路径，供保存时按路径定位条目。
+                var parts = new PackageParts();
+                parts.Add(ofdRootDocument);
+
+                // 记录 XML 模型的摘要，以便另存时判断模型是否修改。
+                // 根据 detachFiles 的值复制原始条目到内存，或保留源归档供后续按需读取。
+                parts.CaptureOriginals(ofdRootDocument, _archive, detachFiles);
                 return ofdRootDocument;
             }
             catch (Exception ex)
@@ -181,7 +192,7 @@ namespace OFDViewer.Parse
                     {
                         using var stream = _archive.OpenFileStream(pubResFilePath);
                         doc.PublicResource = XmlHelper.DeserializeFromStream<Res>(stream);
-                        doc.ResDirectoryPath = doc.PublicResource.BaseLoc.GetAbsolutePath(doc.DocDirectoryPath).Path;
+                        doc.ResDirectoryPath = PackageParts.ResourceDirectory(pubResFilePath, doc.PublicResource.BaseLocString);
                         doc.PublicResourceFilePath = pubResFilePath;
 
                         // 不立即加载资源文件，等待使用时再从归档读取 doc.ResourceArchive = _archive;

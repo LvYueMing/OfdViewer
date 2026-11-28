@@ -103,21 +103,6 @@ namespace OFDViewer.Tests
 
         #region 核心写入方法测试
         /// <summary>
-        /// 测试：WriteRootOFD - 元数据为空时抛出ArgumentNullException
-        /// </summary>
-        [Fact]
-        public void WriteRootOFD_RootOfdNull_ThrowsArgumentNullException()
-        {
-            // Arrange
-            using var ms = new MemoryStream();
-            using var writer = new OFDWriter(ms, leaveOpen: true);
-
-            // Act & Assert
-            var exception = Assert.Throws<ArgumentNullException>(() => writer.WriteRootOFD(null));
-            Assert.Equal("rootOfd", exception.ParamName);
-        }
-
-        /// <summary>
         /// 测试：WriteEntireDocument - 文档对象为空时抛出ArgumentNullException
         /// </summary>
         [Fact]
@@ -128,7 +113,7 @@ namespace OFDViewer.Tests
             using var writer = new OFDWriter(ms, leaveOpen: true);
 
             // Act & Assert
-            var exception = Assert.Throws<ArgumentNullException>(() => writer.WriteOFDRootDoc(null));
+            var exception = Assert.Throws<ArgumentNullException>(() => writer.WriteDocument(null));
             Assert.Equal("ofdDocument", exception.ParamName);
         }
 
@@ -145,7 +130,7 @@ namespace OFDViewer.Tests
             using var writer = new OFDWriter(ms, leaveOpen: true);
 
             // Act & Assert
-            var exception = Assert.Throws<ArgumentNullException>(() => writer.WriteOFDRootDoc(invalidDoc));
+            var exception = Assert.Throws<ArgumentNullException>(() => writer.WriteDocument(invalidDoc));
             Assert.Equal("RootOfd", exception.ParamName);
         }
 
@@ -162,78 +147,34 @@ namespace OFDViewer.Tests
             using var writer = new OFDWriter(ms, leaveOpen: true);
 
             // Act & Assert
-            var exception = Assert.Throws<InvalidOperationException>(() => writer.WriteOFDRootDoc(invalidDoc));
+            var exception = Assert.Throws<InvalidOperationException>(() => writer.WriteDocument(invalidDoc));
             Assert.Contains("无可用子文档", exception.Message);
         }
 
-        // 测试：Save方法 - writer.WriteRootOFD之后保存
+        // 验证完整 OFD 写入内存流后可以重新解析。
         [Fact]
-        public void Save_ToStream_AfterWriteRootOFD_SavesSuccessfully()
+        public void Save_ToStream_AfterWriteDocument_SavesSuccessfully()
         {
             // Arrange
             using var ms = new MemoryStream();
             Assert.True(ms.Length == 0); // 保存前流没有数据
 
             using var writer = new OFDWriter(ms, leaveOpen: true);
-            writer.WriteRootOFD(_testOfdDocument.RootOfd);
+            writer.WriteDocument(_testOfdDocument);
 
             // Act
-            // writer.Save();
-            // Assert
-            Assert.True(ms.Length > 0); // 保存后流有数据
-        }
-
-        // 测试：Save方法 - writer.WriteRootOFD保存为磁盘文件
-        [Fact]
-        public void Save_ToOFDFile_AfterWriteRootOFD_SavesSuccessfully()
-        {
-            // Arrange
-            var filePath = Path.Combine(_tempFilePath, $"{Guid.NewGuid()}.ofd");
-            if (File.Exists(filePath))
-            {
-                File.Delete(filePath);
-            }
-            Assert.False(File.Exists(filePath)); // 保存前文件不存在
-
-            // Act
-            using var writer = new OFDWriter(filePath);
-            writer.WriteRootOFD(_testOfdDocument.RootOfd);
             writer.Save();
-
+            ms.Position = 0;
             // Assert
-            Assert.True(File.Exists(filePath)); // 保存后文件存在
-
-            File.Delete(filePath);
+            using var reader = new OFDReader(ms, leaveOpen: true);
+            Assert.Single(reader.ParseOFDDocument().Docs);
         }
 
-        // 测试：Save方法 - writer.WriteOFDDoc保存为磁盘文件
-        [Fact]
-        public void Save_ToOFDFile_AfterWriteOFDDoc_SavesSuccessfully()
-        {
-            // Arrange
-            var filePath = Path.Combine(_tempFilePath, $"{Guid.NewGuid()}.ofd");
-            if (File.Exists(filePath))
-            {
-                File.Delete(filePath);
-            }
-            Assert.False(File.Exists(filePath)); // 保存前文件不存在
-            // Act
-            using var writer = new OFDWriter(filePath);
-            writer.WriteRootOFD(_testOfdDocument.RootOfd);
-            writer.WriteOFDDoc(_testOfdDocument.DefaultOFDDocument);
-            writer.Save();
-            // Assert
-            Assert.True(File.Exists(filePath)); // 保存后文件存在
-
-            File.Delete(filePath);
-        }
-
-        // <summary>
-        /// 测试：Save方法 - writer.WriteOFDDocument保存为磁盘文件
+        /// <summary>
+        /// 验证完整 OFD 可以保存到磁盘。
         /// </summary>
-
         [Fact]
-        public void Save_ToOFDFile_AfterWriteOFDDocument_SavesSuccessfully()
+        public void Save_ToOFDFile_AfterWriteDocument_SavesSuccessfully()
         {
             // Arrange
             var filePath = Path.Combine(_tempFilePath, $"{Guid.NewGuid()}.ofd");
@@ -244,7 +185,7 @@ namespace OFDViewer.Tests
             Assert.False(File.Exists(filePath)); // 保存前文件不存在
             // Act
             using var writer = new OFDWriter(filePath);
-            writer.WriteOFDRootDoc(_testOfdDocument);
+            writer.WriteDocument(_testOfdDocument);
             writer.Save();
             // Assert
             Assert.True(File.Exists(filePath)); // 保存后文件存在
@@ -261,7 +202,7 @@ namespace OFDViewer.Tests
             // Arrange
             using var ms = new MemoryStream();
             using var writer = new OFDWriter(ms, leaveOpen: true);
-            writer.WriteOFDRootDoc(_testOfdDocument);
+            writer.WriteDocument(_testOfdDocument);
 
             // Act
             writer.Save();
@@ -497,7 +438,7 @@ namespace OFDViewer.Tests
             // 保存OFD文档
             using (var writer = new OFDWriter(savePath))
             {
-                writer.WriteOFDRootDoc(ofdRootDocument);
+                writer.WriteDocument(ofdRootDocument);
                 writer.Save();
             }
 
@@ -550,8 +491,7 @@ namespace OFDViewer.Tests
             writer.Dispose();
 
             // Act & Assert
-            Assert.Throws<ObjectDisposedException>(() => writer.WriteOFDRootDoc(_testOfdDocument));
-            Assert.Throws<ObjectDisposedException>(() => writer.WriteRootOFD(_testOfdDocument.RootOfd));
+            Assert.Throws<ObjectDisposedException>(() => writer.WriteDocument(_testOfdDocument));
             Assert.Throws<ObjectDisposedException>(() => writer.Save());
         }
 

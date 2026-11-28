@@ -445,7 +445,34 @@ namespace OFDViewer.Parse
 
 
         /// <summary>
-        /// 获取文件内容流
+        /// 枚举归档中的文件条目，返回包内路径和未压缩字节数，跳过目录条目。
+        /// </summary>
+        // `Path` 是文件在包内的路径，`Length` 是文件解压后的字节数
+        internal IEnumerable<(string Path, long Length)> Files
+        {
+            get
+            {
+                foreach (var entry in _zipArchive.Entries)
+                {
+                    // 例如：Doc_0/ 就是目录，跳过，因为没有字节数
+                    if (entry.Name.Length == 0)
+                        continue;
+
+                    yield return (entry.FullName, entry.Length);
+                }
+            }
+        }
+
+        /// <summary>
+        /// 获取归档解压内容的总大小上限，单位为字节。
+        /// </summary>
+        internal long MaxExtractedBytes
+        {
+            get { return _readLimits.MaxExtractedBytes; }
+        }
+
+        /// <summary>
+        /// 获取文件内容流。
         /// </summary>
         public Stream OpenFileStream(string filePath)
         {

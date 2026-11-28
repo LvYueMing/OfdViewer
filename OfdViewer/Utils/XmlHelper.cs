@@ -1,4 +1,4 @@
-﻿using System.Reflection;
+using System.Reflection;
 using System.Text;
 using System.Xml;
 using System.Xml.Serialization;
@@ -147,9 +147,24 @@ namespace OFDViewer.Utils
         }
 
         /// <summary>
-        /// 序列化到流
+        /// 校验模型的必填项后，将模型序列化为 XML 并写入指定流。
         /// </summary>
+        /// <typeparam name="T">要序列化的模型类型。</typeparam>
+        /// <param name="obj">要序列化的模型对象。</param>
+        /// <param name="stream">接收 XML 内容的输出流。</param>
         public static void SerializeToStream<T>(T obj, Stream stream) where T : class
+            => SerializeToStream(obj, stream, validate: true);
+
+        /// <summary>
+        /// 将模型序列化为 XML 并写入指定流，可控制是否校验模型的必填项。
+        /// </summary>
+        /// <typeparam name="T">要序列化的模型类型。</typeparam>
+        /// <param name="obj">要序列化的模型对象。</param>
+        /// <param name="stream">接收 XML 内容的输出流。</param>
+        /// <param name="validate">
+        /// 为 true 时校验模型的必填项。为 false 时跳过该校验，可用于生成另存时比对模型变化所需的 XML。
+        /// </param>
+        internal static void SerializeToStream<T>(T obj, Stream stream, bool validate) where T : class
         {
             // 校验参数
             if (obj == null)
@@ -160,7 +175,7 @@ namespace OFDViewer.Utils
             try
             {
                 // 先校验XML必填项
-                XmlRequiredValidator.Validate<T>(obj);
+                if (validate) XmlRequiredValidator.Validate<T>(obj);
 
                 var serializer = new XmlSerializer(typeof(T));
                 using var writer = XmlWriter.Create(stream, DefaultSettings);

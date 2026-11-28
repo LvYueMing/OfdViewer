@@ -91,7 +91,7 @@ rootDocument.DefaultOFDDocument.NewPageDoc();
 
 var outputPath = Path.Combine(Environment.CurrentDirectory, "new-sample.ofd");
 using var writer = new OFDWriter(outputPath);
-writer.WriteOFDRootDoc(rootDocument);
+writer.WriteDocument(rootDocument);
 writer.Save();
 ```
 

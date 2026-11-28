@@ -11,16 +11,28 @@ namespace OFDViewer.Render.Implementation
     {
         private readonly OFDDocument _document;
         private readonly int _pageId;
+        internal uint? TemplateId { get; }
+
 
         /// <summary>
-        /// 构造函数
+        /// 为普通页面创建资源管理器。
         /// </summary>
         /// <param name="document">OFD文档对象</param>
-        /// <param name="pageId">页面索引</param>
-        public ResourceManager(OFDDocument document, int pageId)
+        /// <param name="pageId">页面 ID，用于查找当前页面的资源。</param>
+        public ResourceManager(OFDDocument document, int pageId) : this(document, pageId, null) { }
+
+        /// <summary>
+        /// 创建资源管理器。指定模板 ID 时按模板查找资源，否则按页面查找。
+        /// </summary>
+        /// <param name="document">资源所属的 OFD 文档。</param>
+        /// <param name="pageId">当前页面的 ID。</param>
+        /// <param name="templateId">当前模板的 ID。普通页面渲染时传入 null。</param>
+        /// <exception cref="ArgumentNullException">document 为空时抛出。</exception>
+        internal ResourceManager(OFDDocument document, int pageId, uint? templateId)
         {
             _document = document ?? throw new ArgumentNullException(nameof(document));
             _pageId = pageId;
+            TemplateId = templateId;
         }
 
         /// <summary>
@@ -31,7 +43,7 @@ namespace OFDViewer.Render.Implementation
         /// <returns>指定类型的资源对象，如果未找到返回default(T)</returns>
         public T GetResource<T>(string resourceId)
         {
-            return _document.GetResource<T>(_pageId, resourceId);
+            return TemplateId.HasValue ? GetTemplateResource<T>(resourceId) : _document.GetResource<T>(_pageId, resourceId);
         }
 
         /// <summary>
@@ -42,10 +54,9 @@ namespace OFDViewer.Render.Implementation
         /// <returns>指定类型的资源对象，如果未找到返回default(T)</returns>
         public T GetTemplateResource<T>(string resourceId)
         {
-            // 由于模版页可能有多个，这里需要遍历所有模版页
-            // 但目前我们没有模版页索引，所以暂时返回null
-            // 后续可以根据需要修改为遍历所有模版页
-            return default(T);
+            return TemplateId.HasValue
+                ? _document.GetTemplateResource<T>((int)TemplateId.Value, resourceId)
+                : default;
         }
 
         /// <summary>
@@ -55,7 +66,9 @@ namespace OFDViewer.Render.Implementation
         /// <returns>资源文件内容，如果未找到返回null</returns>
         public byte[] GetResourceFile(string filePath)
         {
-            return _document.GetResourceFile(_pageId, filePath);
+            return TemplateId.HasValue
+                ? _document.GetTemplateResourceFile((int)TemplateId.Value, filePath)
+                : _document.GetResourceFile(_pageId, filePath);
         }
 
         /// <summary>

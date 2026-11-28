@@ -45,17 +45,6 @@ namespace OFDViewer.Render
         private readonly RenderConfig _renderConfig;
         
         /// <summary>
-        /// 文本样式缓存，避免重复创建 TextStyle 对象
-        /// 缓存键：字体ID_字号_字体粗细_斜体_水平缩放
-        /// </summary>
-        private readonly Dictionary<string, TextStyle> _textStyleCache = new Dictionary<string, TextStyle>();
-        
-        /// <summary>
-        /// 样式缓存锁，确保线程安全的缓存操作
-        /// </summary>
-        private readonly object _styleCacheLock = new object();
-        
-        /// <summary>
         /// 释放状态标志，防止重复释放资源
         /// </summary>
         private bool _disposed = false;
@@ -190,7 +179,7 @@ namespace OFDViewer.Render
         /// </summary>
         private void LoadDocument()
         {
-            RootDocument = _ofdReader.ParseOFDDocument();
+            RootDocument = _ofdReader.ParseOFDDocument(detachFiles: false);
             PageCount = CalculatePageCount();
         }
         
@@ -342,8 +331,7 @@ namespace OFDViewer.Render
         #region 页面块渲染
 
         /// <summary>
-        /// 渲染页面内容，包括模版页
-        /// 渲染顺序：
+        /// 渲染页面内容和引用的模板页。下图表示叠放关系，实际从最下层开始绘制。
         /// 最上层
         ///    ───────────
         ///    前景层
@@ -363,157 +351,55 @@ namespace OFDViewer.Render
         /// <param name="renderCtxObj">渲染上下文对象</param>
         private void RenderPageContent(RenderContextObject renderCtxObj)
         {
-            if (renderCtxObj?.CurrentPage?.Content == null)
-                return;
-
             var page = renderCtxObj.CurrentPage;
-            var renderContext = renderCtxObj.RenderContext;
-
-            // 1. 渲染背景层（最下层）
-            // 1.1 渲染 Template 背景层（最先渲染）
-            if (page.Template != null && page.Template.Count > 0)
+            var context = renderCtxObj.RenderContext;
+            // 保存当前页面的资源管理器，绘制完模板后切回页面资源。
+            var pageResources = context.ResourceManager;
+            try
             {
-                // 选择所有 ZOrder="Background" 模版页
-                var sortedTemplates = page.Template.Where(t => t.ZOrder == LayerType.Background);
-
-                foreach (var template in sortedTemplates)
+                // 按背景、正文、前景的顺序从下往上绘制。每层先画模板，再画页面自身内容。
+                foreach (var order in new[] { LayerType.Background, LayerType.Body, LayerType.Foreground })
                 {
-                    // 获取模版页面对象
-                    var templatePage = renderContext.ResourceManager.GetTemplatePage(template.TemplateID) as Page;
-                    if (templatePage == null || templatePage.Content == null)
-                        continue;
-
-                    // 渲染模版背景层
-                    foreach (var layer in templatePage.Content)
+                    // 先绘制当前层的 Template。多个模板的 ZOrder 相同时，按页面中的引用顺序绘制。
+                    foreach (var template in page.Template ?? [])
                     {
-                        renderCtxObj.CurrentLayer = layer;
+                        if (template.ZOrder != order) continue;
+
+                        // 按模板 ID 查找模板页，找不到模板页或模板没有内容时跳过。
+                        uint id = template.TemplateID;
+                        var templatePage = renderCtxObj.OfdDocument.GetTemplatePage(id);
+                        if (templatePage?.Content == null) continue;
+
+                        // 切换到当前模板的资源范围，按模板页中的顺序绘制它的各个图层。
+                        context.ResourceManager = new ResourceManager(renderCtxObj.OfdDocument,
+                            (int)renderCtxObj.CurrentPageDoc.PageId, id);
                         renderCtxObj.IsTemplate = true;
-                        foreach (var blockItem in layer.PageBlockItems)
-                        {
-                            RenderPageBlock(renderCtxObj, blockItem);
-                        }
+                        foreach (var layer in templatePage.Content) RenderLayer(layer);
                     }
-                }
-            }
 
-            // 1.2 渲染 Content 背景层
-            var backgroundLayers = page.Content.Where(l => l.Type == LayerType.Background);
-            foreach (var backgroundLayer in backgroundLayers)
-            {
-                if (backgroundLayer != null && backgroundLayer.PageBlockItems != null)
-                {
-                    renderCtxObj.CurrentLayer = backgroundLayer;
+                    // 再绘制当前层的 Content。切回页面资源，只绘制 Type 与当前层匹配的页面图层。
+                    context.ResourceManager = pageResources;
                     renderCtxObj.IsTemplate = false;
-                    foreach (var blockItem in backgroundLayer.PageBlockItems)
-                    {
-                        RenderPageBlock(renderCtxObj, blockItem);
-                    }
+                    foreach (var layer in page.Content ?? [])
+                        if (layer.Type == order) RenderLayer(layer);
                 }
             }
-
-            // 2. 渲染正文层
-            // 2.1 渲染 Template 正文层
-            if (page.Template != null && page.Template.Count > 0)
+            finally
             {
-                // 选择所有 ZOrder="Body" 模版页
-                var sortedTemplates = page.Template.Where(t => t.ZOrder == LayerType.Body);
-
-                foreach (var template in sortedTemplates)
-                {
-                    // 获取模版页面对象
-                    var templatePage = GetTemplatePage(template.TemplateID);
-                    if (templatePage == null || templatePage.Content == null)
-                        continue;
-
-                    // 渲染模版正文层
-                    foreach (var layer in templatePage.Content)
-                    {
-                        renderCtxObj.CurrentLayer = layer;
-                        renderCtxObj.IsTemplate = true;
-                        foreach (var blockItem in layer.PageBlockItems)
-                        {
-                            RenderPageBlock(renderCtxObj, blockItem);
-                        }
-                    }
-                }
+                // 无论绘制是否成功，都恢复页面资源管理器并清除模板和当前图层状态。
+                context.ResourceManager = pageResources;
+                renderCtxObj.IsTemplate = false;
+                renderCtxObj.CurrentLayer = null;
             }
 
-            // 2.2 渲染 Content 正文层
-            var contentLayers = page.Content.Where(l => l.Type == LayerType.Body);
-            foreach (var contentLayer in contentLayers)
+            // 设置当前图层供图元读取图层绘制参数，再按顺序绘制图层内的图元。
+            void RenderLayer(CT_Layer layer)
             {
-                if (contentLayer != null && contentLayer.PageBlockItems != null)
-                {
-                    renderCtxObj.CurrentLayer = contentLayer;
-                    renderCtxObj.IsTemplate = false;
-                    foreach (var blockItem in contentLayer.PageBlockItems)
-                    {
-                        RenderPageBlock(renderCtxObj, blockItem);
-                    }
-                }
-            }
-
-            // 3. 渲染前景层（最上层）
-            // 3.1 渲染 Template 前景层
-            if (page.Template != null && page.Template.Count > 0)
-            {
-                // 选择所有 ZOrder="Foreground" 模版页
-                var sortedTemplates = page.Template.Where(t => t.ZOrder == LayerType.Foreground);
-
-                foreach (var template in sortedTemplates)
-                {
-                    // 获取模版页面对象
-                    var templatePage = GetTemplatePage(template.TemplateID);
-                    if (templatePage == null || templatePage.Content == null)
-                        continue;
-
-                    // 渲染模版前景层
-                    foreach (var layer in templatePage.Content)
-                    {
-                        renderCtxObj.CurrentLayer = layer;
-                        renderCtxObj.IsTemplate = true;
-                        foreach (var blockItem in layer.PageBlockItems)
-                        {
-                            RenderPageBlock(renderCtxObj, blockItem);
-                        }
-                    }
-                }
-            }
-
-            // 3.2 渲染 Content 前景层（最后渲染）
-            var foregroundLayers = page.Content.Where(l => l.Type == LayerType.Foreground);
-            foreach (var foregroundLayer in foregroundLayers)
-            {
-                if (foregroundLayer != null && foregroundLayer.PageBlockItems != null)
-                {
-                    renderCtxObj.CurrentLayer = foregroundLayer;
-                    renderCtxObj.IsTemplate = false;
-                    foreach (var blockItem in foregroundLayer.PageBlockItems)
-                    {
-                        RenderPageBlock(renderCtxObj, blockItem);
-                    }
-                }
+                renderCtxObj.CurrentLayer = layer;
+                foreach (var block in layer.PageBlockItems ?? []) RenderPageBlock(renderCtxObj, block);
             }
         }
 
-        /// <summary>
-        /// 获取模版页面对象
-        /// </summary>
-        /// <param name="templateID">模版ID</param>
-        /// <returns>模版页面对象，如果未找到返回null</returns>
-        private Page GetTemplatePage(ST_RefID templateID)
-        {
-            if (templateID == ST_RefID.Invalid)
-                return null;
-
-            // 从 OFDDocument 中获取模版页面对象
-            // 这里需要根据实际的实现进行调整
-            // 当前仅作为框架示例
-            return null;
-        }
-
-
-        
         /// <summary>
         /// 渲染页面块
         /// 根据页面块类型调用相应的渲染方法
@@ -872,19 +758,6 @@ namespace OFDViewer.Render
             IRenderContext renderContext = renderCtxObj.RenderContext;
             bool isTemplate = renderCtxObj.IsTemplate;
 
-            // 创建缓存键（基于字体ID和文本属性）
-            string cacheKey = $"{textObject.FontRefID}_{textObject.Size}_{textObject.Weight}_{textObject.Italic}_{textObject.HScale}";
-
-            // 检查缓存
-            lock (_styleCacheLock)
-            {
-                if (_textStyleCache.TryGetValue(cacheKey, out var cachedStyle))
-                {
-                    return cachedStyle;  // 缓存命中，直接返回
-                }
-            }
-
-            // 缓存未命中，创建新的样式
             var style = new TextStyle();
 
             // 获取绘制参数（按照就近原则）
@@ -947,15 +820,6 @@ namespace OFDViewer.Render
 
             // 透明度（使用文本对象属性，默认完全不透明）
             style.Alpha = 255;
-
-            // 缓存结果（线程安全）
-            lock (_styleCacheLock)
-            {
-                if (!_textStyleCache.ContainsKey(cacheKey))
-                {
-                    _textStyleCache[cacheKey] = style;
-                }
-            }
 
             return style;
         }
@@ -2641,14 +2505,7 @@ namespace OFDViewer.Render
                 // 释放OFD读取器
                 _ofdReader?.Dispose();
                 
-                // 清空文本样式缓存
-                lock (_styleCacheLock)
-                {
-                    if (_textStyleCache != null)
-                    {
-                        _textStyleCache.Clear();
-                    }
-                }
+
             }
             
             // 释放非托管资源（如果有）

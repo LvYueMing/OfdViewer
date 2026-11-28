@@ -58,7 +58,7 @@ namespace OFDViewer.Tests
             var stream = new MemoryStream();
             using (var writer = new OFDWriter(stream, leaveOpen: true))
             {
-                writer.WriteOFDRootDoc(document);
+                writer.WriteDocument(document);
                 writer.Save();
             }
 
@@ -71,7 +71,7 @@ namespace OFDViewer.Tests
             string schemaPath = Path.Combine(AppContext.BaseDirectory, "Schemas", schemaFileName);
             var schemas = new XmlSchemaSet
             {
-                // 旧版 OFD.xsd 带有开发机绝对 include 路径，仅允许解析到测试输出中的 XSD。
+                // 将 XSD 依赖的解析限制在测试输出的 Schemas 目录。
                 XmlResolver = new LocalSchemaResolver(Path.GetDirectoryName(schemaPath)!)
             };
             schemas.Add(null, schemaPath);
