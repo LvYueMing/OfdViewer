@@ -15,7 +15,7 @@ using OFDViewer.Render.Abstractions;
 using OFDViewer.Render.DataModels;
 using OFDViewer.Render.Implementation;
 using OfdViewer.ESeal.Parsers.Factory;
-using OfdViewer.ESeal.Abstractions.Interfaces;
+using OfdViewer.ESeal.Abstractions.Models;
 using SkiaSharp;
 using System;
 using System.Collections.Generic;
@@ -299,10 +299,8 @@ namespace OFDViewer.Render
                         // 渲染注释
                         RenderPageAnnot(renderCtxObj, pageAnnotDoc.PageAnnot);
                     }
-                    else
-                    {
-                        // 没有注释，跳过
-                    }
+                    // 即使本页没有普通注释，也要按签名记录指定的位置叠加章面。
+                    RenderSignatureStamps(renderCtxObj);
 
                 }
             }
@@ -2009,10 +2007,6 @@ namespace OFDViewer.Render
                             RenderHighlightAnnot(renderCtxObj, annot);
                             break;
 
-                        case Models.Annotation.AnnotationType.Stamp:
-                            // 签章注释：渲染电子印章
-                            RenderStampAnnot(renderCtxObj, annot);
-                            break;
 
                         case Models.Annotation.AnnotationType.Watermark:
                             // 水印注释：渲染水印
@@ -2087,212 +2081,187 @@ namespace OFDViewer.Render
         }
 
         /// <summary>
-        /// 渲染签章注释（电子印章）
-        /// 从 SignDocument 中获取印章数据并渲染
+        /// 渲染印章
+        /// 按签名记录中的页面引用和边界叠加每个章面。
         /// </summary>
-        /// <param name="renderCtxObj">渲染上下文对象</param>
-        /// <param name="annot">注释元素</param>
-        private void RenderStampAnnot(RenderContextObject renderCtxObj, Models.Annotation.Annot annot)
+        /// <param name="page">当前页面的渲染上下文，包含页面标识和所属文档。</param>
+        private void RenderSignatureStamps(RenderContextObject page)
         {
-            if (annot == null)
-                return;
-
-            var renderContext = renderCtxObj.RenderContext;
-            var ofdDoc = renderCtxObj.OfdDocument;
-
-            // 1. 首先尝试渲染外观（如果存在）
-            if (annot.Appearance != null && annot.Appearance.PageBlockItems != null)
+            // 遍历当前文档的签名记录；签名集合为空时跳过整个循环。
+            foreach (var sign in page.OfdDocument.SignDocs ?? [])
             {
-                foreach (var blockItem in annot.Appearance.PageBlockItems)
+                // 每条签名可以通过多个 StampAnnot 指定章面的放置位置。
+                var placements = sign.Signature?.SignedInfo?.StampAnnots;
+                // 签名未指定章面位置时，继续处理下一条签名。
+                if (placements == null) continue;
+                // 同一签名的多个位置共用章面数据，遇到有效位置时再提取。
+                byte[] sealData = null;
+                // 逐个检查该签名指定的位置。
+                foreach (var stamp in placements)
                 {
-                    RenderPageBlock(renderCtxObj, blockItem);
-                }
-            }
-
-            // 2. 从 SignDocument 中获取印章数据并渲染
-            if (ofdDoc?.SignDocs != null && ofdDoc.SignDocs.Count > 0)
-            {
-                // 查找匹配的签章文档
-                foreach (var signDoc in ofdDoc.SignDocs)
-                {
-                    if (signDoc?.Signature?.SignedInfo?.StampAnnots == null)
-                        continue;
-
-                    // 查找与当前页面匹配的 StampAnnot
-                    // StampAnnot.PageRef 是页面ID
-                    uint currentPageId = renderCtxObj.CurrentPageDoc.PageId;
-
-                    // 查找匹配的 StampAnnot
-                    Models.Signature.StampAnnot stampAnnot = FindMatchingStampAnnot(
-                        signDoc.Signature.SignedInfo.StampAnnots,
-                        currentPageId);
-
-                    if (stampAnnot == null)
-                        continue;
-
-                    // 获取印章数据并绘制
+                    // PageRef 引用页面标识，只处理指向当前页的位置。
+                    if (stamp.PageRef.ReferencedId.RawValue != page.CurrentPageDoc.PageId ||
+                        // 将 Boundary 解析为以毫米为单位的矩形，解析失败时跳过。
+                        !ST_Box.TryParse(stamp.Boundary.Path, out var box) ||
+                        // 宽度和高度都必须大于零，否则跳过该位置。
+                        box.Width <= 0 || box.Height <= 0) continue;
+                    // 单独处理每个位置的绘制异常，使其余签章仍可继续绘制。
                     try
                     {
-                        // 先取签名描述单独引用的印章数据。普通整数对签名没有内嵌章面，沿用此值。
-                        var sealData = signDoc.Seal;
-                        if (signDoc.SignedValue is { Length: > 0 })
-                        {
-                            try
-                            {
-                                // V4 签章记录内含本次签署使用的电子印章，优先取其中的章面原始字节。
-                                if (signDoc.ParseSignedValue() is OfdViewer.ESeal.Abstractions.Models.V4Signature signature)
-                                    sealData = signature.Seal.Picture.Data;
-                            }
-                            catch (NotSupportedException)
-                            {
-                                // 签名值格式未知且缺少独立印章时，尝试将签名值本身作为章面图像读取。
-                                if (sealData is not { Length: > 0 })
-                                    sealData = signDoc.SignedValue;
-                            }
-                        }
-                        // 在当前页绘制选定的章面，优先使用注释外观边界，缺省时使用签章位置边界。
-                        RenderSealData(renderContext, sealData, stampAnnot, annot);
+                        // 首次绘制时提取章面，后续位置复用已提取的字节。
+                        sealData ??= GetSealPicture(sign);
+                        // 当前签名没有可用章面，结束其位置循环，继续处理下一条签名。
+                        if (sealData is not { Length: > 0 }) break;
+                        // 将章面叠加到当前页面上由 box 指定的区域。
+                        RenderSealPicture(page.RenderContext, sealData, box);
                     }
+                    // 捕获提取章面或绘制当前位置时的异常。
                     catch (Exception ex)
                     {
-                        System.Diagnostics.Debug.WriteLine($"渲染印章失败: {ex.Message}");
+                        // 记录出错的签章位置标识及失败原因。
+                        System.Diagnostics.Debug.WriteLine($"渲染签章 {stamp.ID} 失败: {ex.Message}");
                     }
                 }
             }
         }
 
         /// <summary>
-        /// 渲染印章数据
-        /// 使用电子印章解析库解析并渲染印章到指定位置
+        /// 从签名记录中选取供渲染器使用的章面数据。
         /// </summary>
-        /// <param name="renderContext">渲染上下文</param>
-        /// <param name="sealData">印章二进制数据</param>
-        /// <param name="stampAnnot">签章注释信息</param>
-        /// <param name="annot">注释元素（可选，用于获取边界）</param>
-        private async void RenderSealData(IRenderContext renderContext, byte[] sealData, Models.Signature.StampAnnot stampAnnot, Models.Annotation.Annot annot = null)
+        /// <param name="sign">包含签名值和独立印章数据的签名记录。</param>
+        /// <returns>供后续解析或绘制的原始字节，缺少数据时可能为空。</returns>
+        private static byte[] GetSealPicture(SignDocument sign)
         {
-            if (sealData == null || sealData.Length == 0)
-                return;
-
-            try
+            // 签名值含有数据时，先检查其中是否嵌有章面。
+            if (sign.SignedValue is { Length: > 0 })
             {
-                // 获取签章注释的边界位置
-                ST_Box boundary = new ST_Box();
-                bool hasBoundary = false;
-
-                if (annot?.Appearance?.Boundary != null)
-                {
-                    boundary = annot.Appearance.Boundary;
-                    hasBoundary = true;
-                }
-                else if (stampAnnot.Boundary != null)
-                {
-                    // 从 StampAnnot 的 Boundary 属性解析
-                    // Boundary 格式通常是 "x y width height"
-                    var boundaryStr = stampAnnot.Boundary.ToString();
-                    if (!string.IsNullOrEmpty(boundaryStr))
-                    {
-                        boundary = ST_Box.Parse(boundaryStr);
-                        hasBoundary = true;
-                    }
-                }
-
-                if (!hasBoundary)
-                    return;
-
-                // 转换边界坐标为像素
-                float x = renderContext.MillimetersToPixels((float)boundary.X);
-                float y = renderContext.MillimetersToPixels((float)boundary.Y);
-                float width = renderContext.MillimetersToPixels((float)boundary.Width);
-                float height = renderContext.MillimetersToPixels((float)boundary.Height);
-
-                // 使用电子印章解析库解析印章
-                IEsealParser parser = null;
-                Stream sealImageStream = null;
-
+                // 尝试解析签名值，以确定其签章格式。
                 try
                 {
-                    // 1. 根据印章数据选择能够识别其格式的解析器。
-                    parser = EsealParserFactory.GetParser(sealData);
-                    System.Diagnostics.Debug.WriteLine($"使用解析器: {parser.ParserName}");
-
-                    // 2. 按目标像素尺寸提取章面图像流。
-                    sealImageStream = await parser.ExtractImageAsync(sealData, (int)width, (int)height);
-
-                    if (sealImageStream == null || sealImageStream.Length == 0)
-                    {
-                        System.Diagnostics.Debug.WriteLine("无法从印章数据中提取图像");
-                        return;
-                    }
-
-                    // 3. 读取印章名称和类型，写入调试日志。
-                    try
-                    {
-                        var sealInfo = await parser.LoadAsync(sealData);
-                        System.Diagnostics.Debug.WriteLine($"印章信息: {sealInfo?.SealName}, 类型: {sealInfo?.SealType}");
-                    }
-                    catch
-                    {
-                        // 即使读取印章信息失败，也继续绘制已提取的章面。
-                    }
+                    // V4 签章记录包含本次签署使用的电子印章。
+                    if (sign.ParseSignedValue() is V4Signature signature)
+                        // 直接取出印章中的章面字节，保留原始格式（如内嵌 OFD）。
+                        return signature.Seal.Picture.Data;
                 }
-                catch (Exception ex)
+                // 解析器不支持该格式时，改用签名记录里的原始数据。
+                catch (NotSupportedException)
                 {
-                    System.Diagnostics.Debug.WriteLine($"印章解析失败: {ex.Message}，尝试使用默认方式渲染");
-
-                    // 如果解析失败，尝试直接作为图像渲染
-                    sealImageStream = new MemoryStream(sealData);
-                }
-
-                // 4. 将章面图像绘制到当前页的目标区域。
-                var imageRenderer = renderContext as IImageRenderer;
-                if (imageRenderer != null && sealImageStream != null)
-                {
-                    try
-                    {
-                        // 创建图像样式
-                        var imageStyle = new ImageStyle();
-
-                        // 使用 DrawImage 方法绘制印章
-                        imageRenderer.DrawImage(x, y, width, height, sealImageStream, imageStyle);
-                    }
-                    finally
-                    {
-                        // 确保释放图像流
-                        sealImageStream?.Dispose();
-                    }
+                    // 优先取非空的独立印章数据，否则将原始签名值交给渲染器尝试识别。
+                    return sign.Seal is { Length: > 0 } ? sign.Seal : sign.SignedValue;
                 }
             }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"渲染印章数据失败: {ex.Message}");
-            }
+            // 签名值为空或解析为其他已知类型时，使用签名记录单独引用的印章数据。
+            return sign.Seal;
         }
 
         /// <summary>
-        /// 查找匹配的签章注释
+        /// 在签名指定的区域绘制内嵌 OFD 章面或印章图像。
         /// </summary>
-        /// <param name="stampAnnots">签章注释列表</param>
-        /// <param name="pageId">页面ID</param>
-        /// <param name="annotId">注释ID</param>
-        /// <returns>匹配的签章注释，如果未找到返回null</returns>
-        private Models.Signature.StampAnnot FindMatchingStampAnnot(
-            List<Models.Signature.StampAnnot> stampAnnots,
-            uint pageId)
+        /// <param name="context">目标页面的渲染上下文。</param>
+        /// <param name="data">从签名记录中取得的章面原始字节。</param>
+        /// <param name="box">章面在目标页面中的位置和大小，单位为毫米。</param>
+        private void RenderSealPicture(IRenderContext context, byte[] data, ST_Box box)
         {
-            if (stampAnnots == null)
-                return null;
+            // 将签章区域的左边界换算为页面像素坐标。
+            float x = context.MillimetersToPixels((float)box.X);
+            // 将签章区域的上边界换算为页面像素坐标。
+            float y = context.MillimetersToPixels((float)box.Y);
+            // 将章面的目标宽度换算为像素。
+            float width = context.MillimetersToPixels((float)box.Width);
+            // 将章面的目标高度换算为像素。
+            float height = context.MillimetersToPixels((float)box.Height);
 
-            foreach (var sa in stampAnnots)
+            // 若字节以 ZIP 本地文件头开头，尝试按内嵌 OFD 打开。
+            if (data.AsSpan().StartsWith("PK\x03\x04"u8))
             {
-                // 使用 ReferencedId.RawValue 获取 uint 类型的页面ID
-                if (sa.PageRef.ReferencedId.RawValue == pageId)
+                // 将章面字节包装为只读流，供 OFD 读取器访问。
+                using var stream = new MemoryStream(data, writable: false);
+                // 沿用当前页面的渲染配置打开章面文档。
+                using var seal = new OfdRenderer(stream, _renderConfig);
+                // 取得章面包中的默认文档。
+                var doc = seal.RootDocument.DefaultOFDDocument;
+                // 以默认文档的第一页作为章面。
+                var page = doc?.PageDocs?.FirstOrDefault();
+                // 缺少可绘制的页面时结束本次章面绘制。
+                if (page?.Page == null) return;
+                // 优先使用章面页自身的物理边界，页面未指定时使用文档默认边界。
+                var area = page.Page.Area?.PhysicalBox ?? doc.Document.CommonData.PageArea.PhysicalBox;
+                // 源页面的宽高必须为正，才能计算到目标区域的缩放比例。
+                if (area.Width <= 0 || area.Height <= 0) return;
+
+                // 暂存目标页面的资源管理器，章面绘制完成后切回。
+                var resources = context.ResourceManager;
+                // 保存当前画布的坐标变换和裁剪范围。
+                context.SaveState();
+                // 在临时画布状态下绘制章面，退出时统一恢复现场。
+                try
                 {
-                    return sa;
+                    // 在页面坐标系中裁剪，避免章面内容超出签章区域。
+                    context.SetClipRect(x, y, width, height);
+                    // 将画布原点移到目标签章区域的左上角。
+                    context.Translate(x, y);
+                    // 按目标与源页面的毫米尺寸之比分别缩放横纵坐标。
+                    context.Scale((float)(box.Width / area.Width), (float)(box.Height / area.Height));
+                    // 扣除源页面物理边界的起点偏移，使其左上角对齐目标原点。
+                    context.Translate(-context.MillimetersToPixels((float)area.X),
+                        -context.MillimetersToPixels((float)area.Y));
+                    // 从章面文档及其当前页解析字体、图像和绘制参数。
+                    context.ResourceManager = new ResourceManager(doc, (int)page.PageId);
+                    // 直接在目标画布上绘制章面页内容，空白处保留底层页面。
+                    seal.RenderPageContent(new RenderContextObject
+                    {
+                        // 使用已完成定位、缩放和裁剪的目标画布。
+                        RenderContext = context,
+                        // 模板等文档级引用属于内嵌章面文档。
+                        OfdDocument = doc,
+                        // 使用章面页记录提供页面标识。
+                        CurrentPageDoc = page,
+                        // 从章面页取得实际要绘制的图层和图元。
+                        CurrentPage = page.Page
+                    });
                 }
+                // 绘制完成或发生异常时，都恢复目标页面的资源和画布状态。
+                finally
+                {
+                    // 切回目标页面的资源管理器。
+                    context.ResourceManager = resources;
+                    // 撤销本次章面绘制使用的裁剪和坐标变换。
+                    context.RestoreState();
+                }
+                // 内嵌 OFD 已绘制完成，结束本次处理。
+                return;
             }
 
-            return null;
+            // 其他格式通过上下文的图像绘制接口输出。
+            var images = (IImageRenderer)context;
+            // 按章面字节查找能识别其格式的印章解析器。
+            if (EsealParserFactory.TryGetParser(data, out var parser))
+            {
+                // 图像处理结束后释放本次取得的解析器。
+                using (parser)
+                {
+                    // 尝试提取并绘制图像，失败时保留直接解码原始字节的机会。
+                    try
+                    {
+                        // 在线程池中按目标像素尺寸提取章面图像流。
+                        using var image = Task.Run(() => parser.ExtractImageAsync(data, (int)width, (int)height))
+                            // 等待提取完成后再向当前页面绘图。
+                            .GetAwaiter().GetResult();
+                        // 将提取出的图像流绘入签名指定的矩形。
+                        images.DrawImage(x, y, width, height, image, new ImageStyle());
+                        // 图像已绘制，避免再次使用原始字节绘制。
+                        return;
+                    }
+                    // 捕获解析器提取图像或绘制该图像时的异常。
+                    catch (Exception ex)
+                    {
+                        // 将失败原因写入调试输出。
+                        System.Diagnostics.Debug.WriteLine($"提取章面失败: {ex.Message}");
+                    }
+                }
+            }
+            // 找不到解析器或上述尝试失败时，将原始字节作为图像直接绘制。
+            images.DrawImage(x, y, width, height, data, new ImageStyle());
         }
 
         #endregion
