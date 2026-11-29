@@ -1,5 +1,5 @@
-using OfdViewer.ESeal.Abstractions.Factory;
-using OfdViewer.ESeal.Implementations.Common;
+using OfdViewer.ESeal.Parsers.Factory;
+using OfdViewer.ESeal.Parsers.Common;
 using Xunit;
 
 namespace OFDViewer.Tests

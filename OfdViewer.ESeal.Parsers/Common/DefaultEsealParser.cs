@@ -6,10 +6,10 @@ using System.Threading.Tasks;
 using OfdViewer.ESeal.Abstractions.Exceptions;
 using OfdViewer.ESeal.Abstractions.Interfaces;
 using OfdViewer.ESeal.Abstractions.Models;
-using OfdViewer.ESeal.Implementations.Base;
+using OfdViewer.ESeal.Parsers.Base;
 using SkiaSharp;
 
-namespace OfdViewer.ESeal.Implementations.Common
+namespace OfdViewer.ESeal.Parsers.Common
 {
     /// <summary>
     /// 默认电子印章解析器

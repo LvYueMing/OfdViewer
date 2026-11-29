@@ -1,4 +1,6 @@
+using OfdViewer.ESeal.Abstractions.Models;
 using OFDViewer.Models.Signature;
+using OfdViewer.ESeal.Parsers.Common;
 
 namespace OFDViewer.Parse
 {
@@ -40,6 +42,13 @@ namespace OFDViewer.Parse
         /// 验签时需使用此数据验证签章有效性
         /// </summary>
         public byte[] SignedValue { get; set; }
+
+        /// <summary>
+        /// 解析当前签名描述引用的 SignedValue 原始数据。
+        /// </summary>
+        /// <exception cref="FormatException">签名值缺失或结构损坏。</exception>
+        /// <exception cref="NotSupportedException">签名值的格式或版本尚未支持。</exception>
+        public SignedValue ParseSignedValue() => SignedValueParser.Parse(SignedValue);
 
 
         private string _signFilePath;

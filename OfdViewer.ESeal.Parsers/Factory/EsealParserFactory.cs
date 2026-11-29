@@ -3,8 +3,9 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using OfdViewer.ESeal.Abstractions.Interfaces;
+using OfdViewer.ESeal.Parsers.Common;
 
-namespace OfdViewer.ESeal.Abstractions.Factory
+namespace OfdViewer.ESeal.Parsers.Factory
 {
     /// <summary>
     /// 电子印章解析器工厂
@@ -24,6 +25,11 @@ namespace OfdViewer.ESeal.Abstractions.Factory
         /// 存储已创建的解析器实例（可重用）
         /// </summary>
         private static readonly ConcurrentDictionary<string, IEsealParser> _parserCache = new();
+
+        static EsealParserFactory()
+        {
+            Register("Default", () => new DefaultEsealParser());
+        }
 
         /// <summary>
         /// 注册解析器

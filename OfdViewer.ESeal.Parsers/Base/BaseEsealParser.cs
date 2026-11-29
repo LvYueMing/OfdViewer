@@ -7,12 +7,11 @@ using OfdViewer.ESeal.Abstractions.Interfaces;
 using OfdViewer.ESeal.Abstractions.Models;
 using SkiaSharp;
 
-namespace OfdViewer.ESeal.Implementations.Base
+namespace OfdViewer.ESeal.Parsers.Base
 {
     /// <summary>
-    /// 电子印章解析器抽象基类
-    /// 提供通用的实现逻辑，各厂商只需实现特定方法
-    /// 符合 GM/T 0031-2014 安全电子签章密码技术规范
+    /// 电子印章解析器的抽象基类，提供输入检查、异常处理和章面图像缩放。
+    /// 具体的印章格式识别、数据解析和验证由子类实现。
     /// </summary>
     public abstract class BaseEsealParser : IEsealParser
     {

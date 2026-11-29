@@ -15,8 +15,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\OfdViewer.Eseal.Abstractions\OfdViewer.Eseal.Abstractions.csproj" />
-    <ProjectReference Include="..\OfdViewer.Eseal.Implementations\OfdViewer.Eseal.Implementations.csproj" />
+    <ProjectReference Include="..\OfdViewer.ESeal.Abstractions\OfdViewer.ESeal.Abstractions.csproj" />
+    <ProjectReference Include="..\OfdViewer.ESeal.Parsers\OfdViewer.ESeal.Parsers.csproj" />
   </ItemGroup>
 
 </Project>

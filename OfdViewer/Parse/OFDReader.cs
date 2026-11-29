@@ -76,7 +76,9 @@ namespace OFDViewer.Parse
         /// <exception cref="InvalidOperationException">解析失败</exception>
         public OFDRootDocument ParseOFDDocument() => ParseOFDDocument(detachFiles: true);
 
-        /// <summary>解析文档。默认保留独立的文件内容，以便关闭读取器后另存。</summary>
+        /// <summary>
+        /// 解析文档。默认保留独立的文件内容，以便关闭读取器后另存。
+        /// </summary>
         /// <param name="detachFiles">false 表示按需读取源归档，读取资源及另存时须保持读取器打开。</param>
         public OFDRootDocument ParseOFDDocument(bool detachFiles)
         {

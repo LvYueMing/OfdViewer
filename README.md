@@ -18,13 +18,13 @@ OFD Viewer 是一个基于 .NET 的 OFD（Open Fixed-layout Document）文档处
 - 电子签章抽象、默认解析器和厂商解析器扩展机制
 - Windows Forms 文档查看控件
 
-电子签章模块当前可以解析部分结构、证书和印章图像，但国脉解析器的 SM2 深度验签尚未完成。该能力目前不能作为生产环境中的可信密码学验签结果。
+电子签章模块按格式解析 V4 电子签章和 DER 整数对签名。国脉发票样本使用标准 V4 结构。密码学验签仍待实现。
 
 ## 三、项目结构
 
 - `OfdViewer/`：`net8.0` 主类库，包含模型、归档、解析、写入和渲染能力。
-- `OfdViewer.Eseal.Abstractions/`：`net8.0` 电子签章接口、模型、异常和工厂。
-- `OfdViewer.Eseal.Implementations/`：`net8.0` 默认及厂商电子签章实现。
+- `OfdViewer.ESeal.Abstractions/`：`net8.0` 电子签章解析接口、公共结果模型和异常。
+- `OfdViewer.ESeal.Parsers/`：`net8.0` 签名值解析入口、内置解析器、厂商适配器和印章解析器工厂。扩展签名值格式时，实现 `ISignedValueParser` 并在应用启动时调用 `SignedValueParser.Register`。
 - `OfdViewer.Test/`：`net8.0` xUnit 自动化测试。
 - `OfdViewer.WinForm/`：`net9.0-windows` Windows Forms 查看控件。
 - `OfdViewer.WinForm.Test/`：`net9.0-windows` WinForms 手工宿主程序。

@@ -41,7 +41,7 @@
 
 2026 年 11 月 28 日对照同一张江苏增值税电子普通发票，参考阅读器在标题中央显示红色椭圆监制章，本项目预览缺少整个章面。二维码、表格、金额和备注均可见。[发票样本](../../OFD-File/ofd标准测试文件/signedFile.ofd)
 
-- **绘制嵌套 OFD 章面。** 样本的 `SignedValue.dat` 内含一个 30 × 20 mm 的单页 OFD，章面由页面对象绘制。国脉解析器在内嵌包中查找位图，尚缺对该 OFD 页面的绘制。[国脉解析器](../../OfdViewer.Eseal.Implementations/Gomain/GomainEsealParser.cs)
+- **绘制嵌套 OFD 章面。** 样本的 `SignedValue.dat` 内含一个 30 × 20 mm 的单页 OFD，章面由页面对象绘制。标准解析器可提取完整章面，尚缺对该 OFD 页面的绘制。[标准 DER 解析器](../../OfdViewer.ESeal.Parsers/Common/DerSignedValueParser.cs)
 - **按签名指定的位置叠加章面。** `Signature.xml` 的 `StampAnnot` 指向第 1 页，边界为 `90 8 30 20`（单位 mm）。渲染器优先采用普通注释的 `Appearance.Boundary`，本例为 `4.5 104 115 20`。即使取得章面，沿用这个边界也会将其横向拉伸并绘入销方信息区。[签章绘制](../../OfdViewer/Render/OfdRenderer.cs)
 
 **验收条件**：打开样本，标题中央可见完整的红色双椭圆和章内文字，章面左上角在页面坐标（90，8）mm，大小为 30 × 20 mm。与参考阅读器对照标题和横线上的叠印位置，销方信息区应无重复章面。
@@ -61,7 +61,7 @@
 | 待实现功能 | 现有实现与缺口 | 验收条件 |
 |---|---|---|
 | 普通电子签名验签（无章图也适用） | 已建模引用文件及摘要值。`SignedValueHandler.VerifySignatureIntegrity` 使用固定占位文本作为预期哈希，执行到 Base64 解码即会失败。还需按引用逐项重算包内原始字节的摘要，验证签名值并判定签名证书信任状态。[引用模型](../../OfdViewer/Models/Signature/Reference.cs) · [签名值处理](../../OfdViewer/Utils/SignedValueHandler.cs) | 可信有效样本通过；分别改动被引用文件和签名值，能定位摘要不匹配或签名值无效；证书不受信任时单独报告 |
-| 电子签章验签（带电子印章） | 已有 `ValidateAsync` 接口。国脉解析器尚未执行 SM2 签名值验证，返回 `UnsupportedAlgorithm`；默认解析器对可识别的印章图片也返回不支持。还需校验电子印章的制章签名、文档签章值、对应证书及文档引用摘要。[国脉解析器](../../OfdViewer.Eseal.Implementations/Gomain/GomainEsealParser.cs) · [默认解析器](../../OfdViewer.Eseal.Implementations/Common/DefaultEsealParser.cs) | 用独立工具交叉验证有效签章样本；分别改动印章签名、文档签章值和受保护页面，能定位失败环节；仅有章图或算法不受支持时显示“未验证”及原因 |
+| 电子签章验签（带电子印章） | 已有 `ValidateAsync` 接口。标准解析器可读取 SM2 签名值，密码学验证仍待实现；默认解析器对可识别的印章图片也返回不支持。还需校验电子印章的制章签名、文档签章值、对应证书及文档引用摘要。[标准 DER 解析器](../../OfdViewer.ESeal.Parsers/Common/DerSignedValueParser.cs) · [默认解析器](../../OfdViewer.ESeal.Parsers/Common/DefaultEsealParser.cs) | 用独立工具交叉验证有效签章样本；分别改动印章签名、文档签章值和受保护页面，能定位失败环节；仅有章图或算法不受支持时显示“未验证”及原因 |
 | 签名生成与签后保存 | Writer 可写出现有签名结构及签名值。仍需接通实际签署，并在追加操作时保全原签名保护的条目。[签章写出](../../OfdViewer/Parse/OFDWriter.cs) | 新生成的签名可由独立验签器验证；追加允许的注释后，复核原签名和受保护条目摘要 |
 
 ## 版本、校验与阅读器功能

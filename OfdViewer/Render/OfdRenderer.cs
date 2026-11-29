@@ -14,10 +14,8 @@ using OFDViewer.Parse;
 using OFDViewer.Render.Abstractions;
 using OFDViewer.Render.DataModels;
 using OFDViewer.Render.Implementation;
-using OfdViewer.ESeal.Abstractions.Factory;
+using OfdViewer.ESeal.Parsers.Factory;
 using OfdViewer.ESeal.Abstractions.Interfaces;
-using OfdViewer.ESeal.Implementations.Common;
-using OfdViewer.ESeal.Implementations.Gomain;
 using SkiaSharp;
 using System;
 using System.Collections.Generic;
@@ -33,17 +31,17 @@ namespace OFDViewer.Render
     public class OfdRenderer : IDisposable
     {
         #region 私有字段
-        
+
         /// <summary>
         /// OFD读取器，负责解析OFD文件
         /// </summary>
         private readonly OFDReader _ofdReader;
-        
+
         /// <summary>
         /// 渲染配置
         /// </summary>
         private readonly RenderConfig _renderConfig;
-        
+
         /// <summary>
         /// 释放状态标志，防止重复释放资源
         /// </summary>
@@ -52,17 +50,17 @@ namespace OFDViewer.Render
         #endregion
 
         #region 属性
-        
+
         /// <summary>
         /// 当前OFD文档
         /// </summary>
         public OFDRootDocument RootDocument { get; private set; }
-        
+
         /// <summary>
         /// 文档总页数
         /// </summary>
         public int PageCount { get; private set; }
-        
+
         /// <summary>
         /// 获取指定文档的页数
         /// </summary>
@@ -71,17 +69,17 @@ namespace OFDViewer.Render
         public int GetDocumentPageCount(int docIndex)
         {
             CheckDisposed();
-            
+
             if (RootDocument == null || RootDocument.Docs == null || RootDocument.Docs.Count == 0)
                 throw new InvalidOperationException("OFD文档未加载或为空");
-            
+
             // 验证文档索引
             if (docIndex < 0 || docIndex >= RootDocument.Docs.Count)
                 throw new ArgumentOutOfRangeException(nameof(docIndex), "文档索引超出范围");
-            
+
             return RootDocument.Docs[docIndex].PageDocs?.Count ?? 0;
         }
-        
+
         /// <summary>
         /// 获取文档数量
         /// </summary>
@@ -94,11 +92,11 @@ namespace OFDViewer.Render
                 return RootDocument.Docs.Count;
             }
         }
-        
+
         #endregion
 
         #region 构造函数
-        
+
         /// <summary>
         /// 从文件路径初始化OFD渲染器
         /// </summary>
@@ -107,7 +105,7 @@ namespace OFDViewer.Render
             : this(filePath, new RenderConfig())
         {
         }
-        
+
         /// <summary>
         /// 从文件路径初始化OFD渲染器，并指定渲染配置
         /// </summary>
@@ -117,17 +115,17 @@ namespace OFDViewer.Render
         {
             if (string.IsNullOrWhiteSpace(filePath))
                 throw new ArgumentNullException(nameof(filePath), "OFD文件路径不能为空");
-            
+
             if (!File.Exists(filePath))
                 throw new FileNotFoundException("指定的OFD文件不存在", filePath);
-            
+
             _renderConfig = renderConfig ?? new RenderConfig();
             _ofdReader = new OFDReader(filePath);
-            
+
             // 读取文档并计算页数
             LoadDocument();
         }
-        
+
         /// <summary>
         /// 从流初始化OFD渲染器
         /// </summary>
@@ -136,7 +134,7 @@ namespace OFDViewer.Render
             : this(stream, new RenderConfig())
         {
         }
-        
+
         /// <summary>
         /// 从流初始化OFD渲染器，并指定渲染配置
         /// </summary>
@@ -146,34 +144,23 @@ namespace OFDViewer.Render
         {
             if (stream == null)
                 throw new ArgumentNullException(nameof(stream), "OFD文件流不能为空");
-            
+
             if (!stream.CanRead)
                 throw new ArgumentException("OFD文件流不支持读取操作", nameof(stream));
-            
+
             _renderConfig = renderConfig ?? new RenderConfig();
             _ofdReader = new OFDReader(stream, true);
-            
+
             // 读取文档并计算页数
             LoadDocument();
         }
 
 
-        /// <summary>
-        /// 静态构造函数，注册电子印章解析器
-        /// </summary>
-        static OfdRenderer()
-        {
-            // 注册国脉电子印章解析器
-            EsealParserFactory.Register("Gomain", () => new GomainEsealParser());
 
-            // 注册默认解析器（作为后备）
-            EsealParserFactory.Register("Default", () => new DefaultEsealParser());
-        }
-        
         #endregion
 
         #region 核心方法
-        
+
         /// <summary>
         /// 加载OFD文档
         /// </summary>
@@ -182,7 +169,7 @@ namespace OFDViewer.Render
             RootDocument = _ofdReader.ParseOFDDocument(detachFiles: false);
             PageCount = CalculatePageCount();
         }
-        
+
         /// <summary>
         /// 计算所有文档的总页数
         /// </summary>
@@ -191,7 +178,7 @@ namespace OFDViewer.Render
         {
             if (RootDocument == null || RootDocument.Docs == null || RootDocument.Docs.Count == 0)
                 return 0;
-            
+
             int totalPages = 0;
             foreach (var doc in RootDocument.Docs)
             {
@@ -245,42 +232,42 @@ namespace OFDViewer.Render
         public byte[] RenderPageToBitmap(int docIndex, int pageIndex)
         {
             CheckDisposed();
-            
+
             if (RootDocument == null || RootDocument.Docs == null || RootDocument.Docs.Count == 0)
                 throw new InvalidOperationException("OFD文档未加载或为空");
-            
+
             // 验证文档索引
             if (docIndex < 0 || docIndex >= RootDocument.Docs.Count)
                 throw new ArgumentOutOfRangeException(nameof(docIndex), "文档索引超出范围");
-            
+
             var ofdDoc = RootDocument.Docs[docIndex];
             if (ofdDoc == null || ofdDoc.Document == null)
                 throw new InvalidOperationException("OFD文档结构无效");
-            
+
             // 验证页面索引
             int docPageCount = ofdDoc.PageDocs?.Count ?? 0;
             if (pageIndex < 0 || pageIndex >= docPageCount)
                 throw new ArgumentOutOfRangeException(nameof(pageIndex), "页面索引超出当前文档的范围");
-            
+
             // 获取页面尺寸（OFD标准单位：毫米）
             var pageWidth = (float)ofdDoc.Document.CommonData.PageArea.PhysicalBox.Width;
             var pageHeight = (float)ofdDoc.Document.CommonData.PageArea.PhysicalBox.Height;
-            
+
             // 计算渲染尺寸（像素）
             // 创建渲染上下文
             using var renderContext = new SkiaRenderContext();
             renderContext.Config = _renderConfig;
-            
+
             // 使用渲染上下文的单位转换方法（利用预计算的转换因子）
             int renderWidth = (int)renderContext.MillimetersToPixels(pageWidth);
             int renderHeight = (int)renderContext.MillimetersToPixels(pageHeight);
-            
+
             // 初始化渲染上下文
             renderContext.Initialize(renderWidth, renderHeight);
 
             // 设置背景色为白色
             renderContext.SetBackgroundColor(0xFFFFFFFF);
-            
+
             // 渲染页面内容
             if (ofdDoc.PageDocs != null && ofdDoc.PageDocs.Count > pageIndex)
             {
@@ -316,15 +303,15 @@ namespace OFDViewer.Render
                     {
                         // 没有注释，跳过
                     }
-                    
+
                 }
             }
-            
+
             // 返回渲染结果
             return renderContext.GetRenderResult();
         }
 
-        
+
 
         #endregion
 
@@ -447,7 +434,7 @@ namespace OFDViewer.Render
                     break;
             }
         }
-        
+
         /// <summary>
         /// 渲染文本对象
         /// </summary>
@@ -534,7 +521,7 @@ namespace OFDViewer.Render
             // 计算第一个文字的位置（边界矩形位置 + TextCode内部坐标，都转换为像素）
             float startX = boundaryX + renderContext.MillimetersToPixels((float)textCode.X);
             float startY = boundaryY + renderContext.MillimetersToPixels((float)textCode.Y);
-            
+
             // 将TextCode.DeltaX和DeltaY转换为double数组（如果存在）
             double[] deltaXArray = new double[0];
             if (textCode.DeltaX != null)
@@ -545,7 +532,7 @@ namespace OFDViewer.Render
                     deltaXArray = new double[0];
                 }
             }
-            
+
             double[] deltaYArray = new double[0];
             if (textCode.DeltaY != null)
             {
@@ -555,12 +542,12 @@ namespace OFDViewer.Render
                     deltaYArray = new double[0];
                 }
             }
-            
+
             int charIndex = 0;
             float currentX = startX;
             float currentY = startY;
             List<GlyphInfo> glyphInfos = new List<GlyphInfo>();
-            
+
             // 遍历文本中的每个字符，收集所有需要绘制的字形信息
             if (textObject.CGTransforms.Count == 1 && textObject.CGTransforms[0].CodeCount == textCode.Text.Length)
             {
@@ -575,12 +562,12 @@ namespace OFDViewer.Render
                         {
                             int glyphIndex = Math.Min(i, glyphs.Length - 1);
                             string glyph = glyphs[glyphIndex].ToString();
-                            
+
                             if (!string.IsNullOrEmpty(glyph))
                             {
                                 glyphInfos.Add(new GlyphInfo(currentX, currentY, glyph));
                             }
-                            
+
                             if (i < deltaXArray.Length)
                             {
                                 currentX += renderContext.MillimetersToPixels((float)deltaXArray[i]);
@@ -604,9 +591,9 @@ namespace OFDViewer.Render
                 // 多个CGTransform或长度不匹配，逐个字符查找对应的CGTransform
                 while (charIndex < textCode.Text.Length)
                 {
-                    var cgTransform = textObject.CGTransforms.FirstOrDefault(t => 
+                    var cgTransform = textObject.CGTransforms.FirstOrDefault(t =>
                         t.CodePosition <= charIndex && t.CodePosition + t.CodeCount > charIndex);
-                    
+
                     if (cgTransform != null && cgTransform.Glyphs != null)
                     {
                         var glyphs = cgTransform.Glyphs.ToIntArray();
@@ -619,12 +606,12 @@ namespace OFDViewer.Render
                                 int relativePosition = i - cgTransform.CodePosition;
                                 int glyphIndex = Math.Min(relativePosition, glyphs.Length - 1);
                                 string glyph = glyphs[glyphIndex].ToString();
-                                
+
                                 if (!string.IsNullOrEmpty(glyph))
                                 {
                                     glyphInfos.Add(new GlyphInfo(currentX, currentY, glyph));
                                 }
-                                
+
                                 // 计算下一个字符的位置
                                 if (i < deltaXArray.Length)
                                 {
@@ -636,7 +623,7 @@ namespace OFDViewer.Render
                                 }
                             }
                         }
-                        
+
                         // 跳过当前CGTransform处理的字符数
                         charIndex += cgTransform.CodeCount;
                     }
@@ -645,7 +632,7 @@ namespace OFDViewer.Render
                         string currentChar = textCode.Text.Substring(charIndex, 1);
                         glyphInfos.Add(new GlyphInfo(currentX, currentY, currentChar));
                         charIndex++;
-                        
+
                         // 计算下一个字符的位置
                         if (charIndex - 1 < deltaXArray.Length)
                         {
@@ -663,7 +650,7 @@ namespace OFDViewer.Render
                     // 绘制字形
                     textRenderer.DrawText(glyphInfo.X, glyphInfo.Y, glyphInfo.Glyph, textStyle);
                 }
-            }         
+            }
         }
 
         /// <summary>
@@ -688,7 +675,7 @@ namespace OFDViewer.Render
             // 计算第一个文字的位置（边界矩形位置 + TextCode内部坐标，都转换为像素）
             float startX = boundaryX + renderContext.MillimetersToPixels((float)textCode.X);
             float startY = boundaryY + renderContext.MillimetersToPixels((float)textCode.Y);
-            
+
             // 将TextCode.DeltaX和DeltaY转换为double数组（如果存在）
             double[] deltaXArray = new double[0];
             if (textCode.DeltaX != null)
@@ -699,7 +686,7 @@ namespace OFDViewer.Render
                     deltaXArray = new double[0];
                 }
             }
-            
+
             double[] deltaYArray = new double[0];
             if (textCode.DeltaY != null)
             {
@@ -709,20 +696,20 @@ namespace OFDViewer.Render
                     deltaYArray = new double[0];
                 }
             }
-            
+
             float currentX = startX;
             float currentY = startY;
             List<GlyphInfo> glyphInfos = new List<GlyphInfo>();
-            
+
             // 遍历每个字符，考虑DeltaX和DeltaY偏移，收集所有需要绘制的字形信息
             for (int i = 0; i < textCode.Text.Length; i++)
             {
                 // 获取当前字符
                 string currentChar = textCode.Text.Substring(i, 1);
-                
+
                 // 添加到字形信息列表
                 glyphInfos.Add(new GlyphInfo(currentX, currentY, currentChar));
-                
+
                 // 计算下一个字符的位置（根据DeltaX和DeltaY，转换为像素）
                 if (i < deltaXArray.Length)
                 {
@@ -739,7 +726,7 @@ namespace OFDViewer.Render
                 // 绘制字形
                 textRenderer.DrawText(glyphInfo.X, glyphInfo.Y, glyphInfo.Glyph, textStyle);
             }
-        
+
         }
 
         /// <summary>
@@ -1031,7 +1018,7 @@ namespace OFDViewer.Render
                 return null;
 
             CT_Layer layer = renderCtxObj.CurrentLayer;
-            IRenderContext renderContext= renderCtxObj.RenderContext;
+            IRenderContext renderContext = renderCtxObj.RenderContext;
             bool isTemplate = renderCtxObj.IsTemplate;
 
             var style = new GraphStyle();
@@ -1235,7 +1222,7 @@ namespace OFDViewer.Render
             if (renderCtxObj?.RenderContext == null || imageObject == null)
                 return null;
 
-            IRenderContext renderContext = renderCtxObj.RenderContext; 
+            IRenderContext renderContext = renderCtxObj.RenderContext;
             bool isTemplate = renderCtxObj.IsTemplate;
 
             var style = new ImageStyle
@@ -1362,13 +1349,13 @@ namespace OFDViewer.Render
             // 默认颜色为黑色
             if (ofdColor == null)
                 return ColorARGB.Black;
-            
+
             // 获取透明度（0-255）
             byte alpha = (byte)(ofdColor.Alpha >= 0 && ofdColor.Alpha <= 255 ? ofdColor.Alpha : 255);
-            
+
             // 获取颜色空间
             CT_ColorSpace colorSpace = GetColorSpace(ofdColor, renderContext, isTemplate);
-            
+
             // 获取颜色值
             ST_Array colorValue = ofdColor.Value;
             if (colorValue == null || colorValue.Count == 0)
@@ -1377,7 +1364,7 @@ namespace OFDViewer.Render
                 // todo:此属性不出现时, 应采用Index属性从颜色空间的调色板中的取值。 当二者都不出现时, 该颜色各通道的值全部为0
                 return new ColorARGB(alpha, 0, 0, 0);
             }
-            
+
             // 根据颜色空间类型转换颜色
             byte r = 0, g = 0, b = 0;
             switch (colorSpace.Type)
@@ -1386,7 +1373,7 @@ namespace OFDViewer.Render
                     // 处理灰度颜色
                     r = g = b = ParseGrayColor(colorValue);
                     break;
-                
+
                 case ColorSpaceType.RGB:
                     // 处理RGB颜色
                     var rgb = ParseRGBColor(colorValue);
@@ -1394,14 +1381,14 @@ namespace OFDViewer.Render
                     g = rgb[1];
                     b = rgb[2];
                     break;
-                
-                case ColorSpaceType.CMYK:    
+
+                case ColorSpaceType.CMYK:
                     // 处理CMYK颜色
                     var cmyk = ParseCMYKColor(colorValue);
                     // CMYK转RGB
                     (r, g, b) = CMYKToRGB(cmyk[0], cmyk[1], cmyk[2], cmyk[3]);
                     break;
-                
+
                 default:
                     // 默认使用RGB
                     if (colorValue.Count >= 3)
@@ -1412,10 +1399,10 @@ namespace OFDViewer.Render
                     }
                     break;
             }
-            
+
             return new ColorARGB(alpha, r, g, b);
         }
-        
+
         /// <summary>
         /// 获取颜色空间
         /// </summary>
@@ -1431,36 +1418,36 @@ namespace OFDViewer.Render
                 var colorSpace = isTemplate
                     ? renderContext.ResourceManager.GetTemplateResource<CT_ColorSpace>(ofdColor.ColorSpace.ToString())
                     : renderContext.ResourceManager.GetResource<CT_ColorSpace>(ofdColor.ColorSpace.ToString());
-                
+
                 if (colorSpace != null)
                 {
                     return colorSpace;
                 }
             }
-            
+
             // 2. 尝试从文档的DefaultCS获取默认颜色空间
-            if (RootDocument != null && RootDocument.DefaultOFDDocument != null 
-                && RootDocument.DefaultOFDDocument.Document != null 
-                && RootDocument.DefaultOFDDocument.Document.CommonData != null 
-                && RootDocument.DefaultOFDDocument.Document.CommonData.DefaultCS != null 
-                && RootDocument.DefaultOFDDocument.Document.CommonData.DefaultCS != ST_RefID.Invalid 
+            if (RootDocument != null && RootDocument.DefaultOFDDocument != null
+                && RootDocument.DefaultOFDDocument.Document != null
+                && RootDocument.DefaultOFDDocument.Document.CommonData != null
+                && RootDocument.DefaultOFDDocument.Document.CommonData.DefaultCS != null
+                && RootDocument.DefaultOFDDocument.Document.CommonData.DefaultCS != ST_RefID.Invalid
                 && renderContext != null)
             {
                 var defaultCSId = RootDocument.DefaultOFDDocument.Document.CommonData.DefaultCS.ToString();
                 var colorSpace = isTemplate
                     ? renderContext.ResourceManager.GetTemplateResource<CT_ColorSpace>(defaultCSId)
                     : renderContext.ResourceManager.GetResource<CT_ColorSpace>(defaultCSId);
-                
+
                 if (colorSpace != null)
                 {
                     return colorSpace;
                 }
             }
-            
+
             // 3. 如果为空，使用RGB作为默认颜色空间
             return new CT_ColorSpace { Type = ColorSpaceType.RGB };
         }
-        
+
         /// <summary>
         /// 解析灰度颜色
         /// </summary>
@@ -1470,10 +1457,10 @@ namespace OFDViewer.Render
         {
             if (colorValue.Count == 0)
                 return 0;
-            
+
             return ParseColorComponent(colorValue[0]);
         }
-        
+
         /// <summary>
         /// 解析RGB颜色
         /// </summary>
@@ -1482,17 +1469,17 @@ namespace OFDViewer.Render
         private byte[] ParseRGBColor(ST_Array colorValue)
         {
             byte[] rgb = new byte[3] { 0, 0, 0 };
-            
+
             if (colorValue.Count >= 1)
                 rgb[0] = ParseColorComponent(colorValue[0]);
             if (colorValue.Count >= 2)
                 rgb[1] = ParseColorComponent(colorValue[1]);
             if (colorValue.Count >= 3)
                 rgb[2] = ParseColorComponent(colorValue[2]);
-            
+
             return rgb;
         }
-        
+
         /// <summary>
         /// 解析CMYK颜色
         /// </summary>
@@ -1501,7 +1488,7 @@ namespace OFDViewer.Render
         private byte[] ParseCMYKColor(ST_Array colorValue)
         {
             byte[] cmyk = new byte[4] { 0, 0, 0, 0 };
-            
+
             if (colorValue.Count >= 1)
                 cmyk[0] = ParseColorComponent(colorValue[0]);
             if (colorValue.Count >= 2)
@@ -1510,10 +1497,10 @@ namespace OFDViewer.Render
                 cmyk[2] = ParseColorComponent(colorValue[2]);
             if (colorValue.Count >= 4)
                 cmyk[3] = ParseColorComponent(colorValue[3]);
-            
+
             return cmyk;
         }
-        
+
         /// <summary>
         /// 解析颜色分量
         /// 支持十六进制（如 "#FF"）和十进制（如 "255"）格式
@@ -1524,31 +1511,31 @@ namespace OFDViewer.Render
         {
             if (component == null)
                 return 0;
-            
+
             string value = component.ToString().Trim();
-            
+
             // 处理十六进制格式
             if (value.StartsWith("#"))
             {
                 // 移除 # 前缀
                 value = value.Substring(1);
-                
+
                 // 解析十六进制值
                 if (byte.TryParse(value, System.Globalization.NumberStyles.HexNumber, null, out byte result))
                 {
                     return result;
                 }
             }
-            
+
             // 处理十进制格式
             if (byte.TryParse(value, out byte decimalResult))
             {
                 return decimalResult;
             }
-            
+
             return 0;
         }
-        
+
         /// <summary>
         /// CMYK转RGB
         /// </summary>
@@ -1564,17 +1551,17 @@ namespace OFDViewer.Render
             double m1 = m / 255.0;
             double y1 = y / 255.0;
             double k1 = k / 255.0;
-            
+
             // CMYK转RGB公式
             double r1 = 1 - Math.Min(1, c1 * (1 - k1) + k1);
             double g1 = 1 - Math.Min(1, m1 * (1 - k1) + k1);
             double b1 = 1 - Math.Min(1, y1 * (1 - k1) + k1);
-            
+
             // 将RGB值转换为0-255范围
             byte r = (byte)(r1 * 255);
             byte g = (byte)(g1 * 255);
             byte b = (byte)(b1 * 255);
-            
+
             return (r, g, b);
         }
 
@@ -1808,10 +1795,10 @@ namespace OFDViewer.Render
             CT_DrawParam graghicUnitDrawParam = null;
             if (graphicUnit.DrawParam != null && graphicUnit.DrawParam != ST_RefID.Invalid)
             {
-                graghicUnitDrawParam = isTemplate 
+                graghicUnitDrawParam = isTemplate
                     ? renderContext.ResourceManager.GetTemplateResource<CT_DrawParam>(graphicUnit.DrawParam.ToString())
                     : renderContext.ResourceManager.GetResource<CT_DrawParam>(graphicUnit.DrawParam.ToString());
-                
+
                 // 处理基础绘制参数
                 if (graghicUnitDrawParam != null)
                 {
@@ -1826,7 +1813,7 @@ namespace OFDViewer.Render
                 layerDrawParam = isTemplate
                     ? renderContext.ResourceManager.GetTemplateResource<Models.BaseStructure.Resources.ResItems.DrawParam>(layer.DrawParam.ToString())
                     : renderContext.ResourceManager.GetResource<Models.BaseStructure.Resources.ResItems.DrawParam>(layer.DrawParam.ToString());
-                
+
                 // 处理基础绘制参数
                 if (layerDrawParam != null)
                 {
@@ -1928,17 +1915,17 @@ namespace OFDViewer.Render
         public byte[][] RenderAllPagesToBitmap()
         {
             CheckDisposed();
-            
+
             var results = new byte[PageCount][];
-            
+
             for (int i = 0; i < PageCount; i++)
             {
                 results[i] = RenderPageToBitmap(i);
             }
-            
+
             return results;
         }
-        
+
         /// <summary>
         /// 渲染指定页面到文件
         /// </summary>
@@ -1947,11 +1934,11 @@ namespace OFDViewer.Render
         public void RenderPageToFile(string outputPath, int pageIndex = 0)
         {
             CheckDisposed();
-            
+
             var renderResult = RenderPageToBitmap(pageIndex);
             File.WriteAllBytes(outputPath, renderResult);
         }
-        
+
         /// <summary>
         /// 渲染所有页面到文件
         /// </summary>
@@ -1960,10 +1947,10 @@ namespace OFDViewer.Render
         public void RenderAllPagesToFile(string outputDirectory, string fileNamePattern = "page_{0}.png")
         {
             CheckDisposed();
-            
+
             if (!Directory.Exists(outputDirectory))
                 Directory.CreateDirectory(outputDirectory);
-            
+
             for (int i = 0; i < PageCount; i++)
             {
                 var outputPath = Path.Combine(outputDirectory, string.Format(fileNamePattern, i + 1));
@@ -2134,35 +2121,37 @@ namespace OFDViewer.Render
                     // 查找与当前页面匹配的 StampAnnot
                     // StampAnnot.PageRef 是页面ID
                     uint currentPageId = renderCtxObj.CurrentPageDoc.PageId;
-                    
+
                     // 查找匹配的 StampAnnot
                     Models.Signature.StampAnnot stampAnnot = FindMatchingStampAnnot(
-                        signDoc.Signature.SignedInfo.StampAnnots, 
+                        signDoc.Signature.SignedInfo.StampAnnots,
                         currentPageId);
 
                     if (stampAnnot == null)
                         continue;
 
-                    // 获取印章数据
-                    // 优先尝试 SignedValue.dat（国脉等深度封装格式）
-                    byte[] sealData = signDoc.SignedValue;
-                    bool isSignedValueFormat = true;
-
-                    // 如果 SignedValue 为空，则尝试 Seal.esl
-                    if (sealData == null || sealData.Length == 0)
-                    {
-                        sealData = signDoc.Seal;
-                        isSignedValueFormat = false;
-                    }
-
-                    if (sealData == null || sealData.Length == 0)
-                        continue;
-
+                    // 获取印章数据并绘制
                     try
                     {
-                        // 解析印章数据并渲染
-                        // 支持深度封装格式（SignedValue.dat）和标准格式（Seal.esl）
-                        RenderSealData(renderContext, sealData, stampAnnot, annot, isSignedValueFormat);
+                        // 先取签名描述单独引用的印章数据。普通整数对签名没有内嵌章面，沿用此值。
+                        var sealData = signDoc.Seal;
+                        if (signDoc.SignedValue is { Length: > 0 })
+                        {
+                            try
+                            {
+                                // V4 签章记录内含本次签署使用的电子印章，优先取其中的章面原始字节。
+                                if (signDoc.ParseSignedValue() is OfdViewer.ESeal.Abstractions.Models.V4Signature signature)
+                                    sealData = signature.Seal.Picture.Data;
+                            }
+                            catch (NotSupportedException)
+                            {
+                                // 签名值格式未知且缺少独立印章时，尝试将签名值本身作为章面图像读取。
+                                if (sealData is not { Length: > 0 })
+                                    sealData = signDoc.SignedValue;
+                            }
+                        }
+                        // 在当前页绘制选定的章面，优先使用注释外观边界，缺省时使用签章位置边界。
+                        RenderSealData(renderContext, sealData, stampAnnot, annot);
                     }
                     catch (Exception ex)
                     {
@@ -2180,8 +2169,7 @@ namespace OFDViewer.Render
         /// <param name="sealData">印章二进制数据</param>
         /// <param name="stampAnnot">签章注释信息</param>
         /// <param name="annot">注释元素（可选，用于获取边界）</param>
-        /// <param name="isSignedValueFormat">是否为深度封装格式（SignedValue.dat）</param>
-        private async void RenderSealData(IRenderContext renderContext, byte[] sealData, Models.Signature.StampAnnot stampAnnot, Models.Annotation.Annot annot = null, bool isSignedValueFormat = false)
+        private async void RenderSealData(IRenderContext renderContext, byte[] sealData, Models.Signature.StampAnnot stampAnnot, Models.Annotation.Annot annot = null)
         {
             if (sealData == null || sealData.Length == 0)
                 return;
@@ -2224,15 +2212,11 @@ namespace OFDViewer.Render
 
                 try
                 {
-                    // 1. 记录签章数据格式类型
-                    string formatType = isSignedValueFormat ? "SignedValue.dat（深度封装）" : "Seal.esl（标准格式）";
-                    System.Diagnostics.Debug.WriteLine($"签章数据格式: {formatType}, 数据大小: {sealData.Length} 字节");
-
-                    // 2. 自动检测并获取合适的解析器
+                    // 1. 根据印章数据选择能够识别其格式的解析器。
                     parser = EsealParserFactory.GetParser(sealData);
                     System.Diagnostics.Debug.WriteLine($"使用解析器: {parser.ParserName}");
 
-                    // 3. 提取印章图像（按目标尺寸）
+                    // 2. 按目标像素尺寸提取章面图像流。
                     sealImageStream = await parser.ExtractImageAsync(sealData, (int)width, (int)height);
 
                     if (sealImageStream == null || sealImageStream.Length == 0)
@@ -2241,7 +2225,7 @@ namespace OFDViewer.Render
                         return;
                     }
 
-                    // 4. 可选：获取印章信息用于日志记录
+                    // 3. 读取印章名称和类型，写入调试日志。
                     try
                     {
                         var sealInfo = await parser.LoadAsync(sealData);
@@ -2249,7 +2233,7 @@ namespace OFDViewer.Render
                     }
                     catch
                     {
-                        // 获取信息失败不影响渲染
+                        // 即使读取印章信息失败，也继续绘制已提取的章面。
                     }
                 }
                 catch (Exception ex)
@@ -2260,7 +2244,7 @@ namespace OFDViewer.Render
                     sealImageStream = new MemoryStream(sealData);
                 }
 
-                // 4. 使用 IImageRenderer 绘制印章
+                // 4. 将章面图像绘制到当前页的目标区域。
                 var imageRenderer = renderContext as IImageRenderer;
                 if (imageRenderer != null && sealImageStream != null)
                 {
@@ -2304,7 +2288,7 @@ namespace OFDViewer.Render
                 // 使用 ReferencedId.RawValue 获取 uint 类型的页面ID
                 if (sa.PageRef.ReferencedId.RawValue == pageId)
                 {
-                        return sa;
+                    return sa;
                 }
             }
 
@@ -2334,7 +2318,7 @@ namespace OFDViewer.Render
             {
                 // 创建TIFF流
                 using var tiffStream = new MemoryStream(imageData);
-                
+
                 // 使用LibTiff.Net打开TIFF图像
                 using var tiff = BitMiracle.LibTiff.Classic.Tiff.ClientOpen("TIFF", "r", tiffStream,
                     new BitMiracle.LibTiff.Classic.TiffStream());
@@ -2488,7 +2472,7 @@ namespace OFDViewer.Render
             // 阻止垃圾回收器调用终结器
             GC.SuppressFinalize(this);
         }
-        
+
         /// <summary>
         /// 释放资源（带参数）
         /// </summary>
@@ -2498,23 +2482,23 @@ namespace OFDViewer.Render
             // 检查是否已释放
             if (_disposed)
                 return;
-            
+
             // 释放托管资源
             if (disposing)
             {
                 // 释放OFD读取器
                 _ofdReader?.Dispose();
-                
+
 
             }
-            
+
             // 释放非托管资源（如果有）
             // 目前没有非托管资源需要释放
-            
+
             // 标记为已释放
             _disposed = true;
         }
-        
+
         /// <summary>
         /// 终结器
         /// </summary>
@@ -2522,7 +2506,7 @@ namespace OFDViewer.Render
         {
             Dispose(false);
         }
-        
+
         /// <summary>
         /// 检查对象是否已释放
         /// </summary>
@@ -2534,7 +2518,7 @@ namespace OFDViewer.Render
                 throw new ObjectDisposedException(GetType().Name, "OFD渲染器已释放，无法执行操作");
             }
         }
-        
+
         #endregion
     }
 }
