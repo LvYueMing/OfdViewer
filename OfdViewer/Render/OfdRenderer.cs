@@ -461,6 +461,26 @@ namespace OFDViewer.Render
             // 设置裁剪区（使用图元的外接矩形作为默认裁剪区）
             renderContext.SetClipRect(boundaryX, boundaryY, boundaryWidth, boundaryHeight);
 
+            // 裁剪区已固定在页面上。将绘制原点移到 Boundary 左上角，后续按 TextCode 的局部坐标绘字。
+            renderContext.Translate(boundaryX, boundaryY);
+            if (textObject.CTM.Count >= 6 && renderContext is SkiaRenderContext skiaContext)
+            {
+                var ctm = textObject.CTM.ToDoubleArray();
+                // 对局部坐标先应用 CTM，再叠加 Boundary 偏移，使字形和基线一起旋转、缩放或倾斜。
+                // OFD 的 [a b c d e f] 表示 x′ = ax + cy + e，y′ = bx + dy + f。
+                // 字形坐标已换算为像素，因此只有平移量 e、f 需要从毫米换算为像素。
+                skiaContext.ConcatMatrix(new SkiaSharp.SKMatrix
+                {
+                    ScaleX = (float)ctm[0],
+                    SkewY = (float)ctm[1],
+                    SkewX = (float)ctm[2],
+                    ScaleY = (float)ctm[3],
+                    TransX = renderContext.MillimetersToPixels((float)ctm[4]),
+                    TransY = renderContext.MillimetersToPixels((float)ctm[5]),
+                    Persp2 = 1
+                });
+            }
+
             // 转换文本样式
             var textStyle = ConvertToTextStyle(renderCtxObj, textObject);
 
@@ -477,7 +497,7 @@ namespace OFDViewer.Render
                 var textCode = textObject.TextCodes[0];
                 if (!string.IsNullOrEmpty(textCode.Text))
                 {
-                    RenderSingleTextCodeWithCGTransforms(renderCtxObj, textObject, textCode, boundaryX, boundaryY, textStyle);
+                    RenderSingleTextCodeWithCGTransforms(renderCtxObj, textObject, textCode, textStyle);
                 }
             }
             else
@@ -488,7 +508,7 @@ namespace OFDViewer.Render
                     if (string.IsNullOrEmpty(textCode.Text))
                         continue;
 
-                    RenderTextCodeWithoutCGTransforms(renderCtxObj, textCode, boundaryX, boundaryY, textStyle);
+                    RenderTextCodeWithoutCGTransforms(renderCtxObj, textCode, textStyle);
                 }
             }
 
@@ -503,10 +523,8 @@ namespace OFDViewer.Render
         /// <param name="renderCtxObj">渲染上下文对象</param>
         /// <param name="textObject">文本对象</param>
         /// <param name="textCode">文本代码</param>
-        /// <param name="boundaryX">边界X坐标</param>
-        /// <param name="boundaryY">边界Y坐标</param>
         /// <param name="textStyle">文本样式</param>
-        private void RenderSingleTextCodeWithCGTransforms(RenderContextObject renderCtxObj, TextObject textObject, TextCode textCode, float boundaryX, float boundaryY, TextStyle textStyle)
+        private void RenderSingleTextCodeWithCGTransforms(RenderContextObject renderCtxObj, TextObject textObject, TextCode textCode, TextStyle textStyle)
         {
             if (renderCtxObj?.RenderContext == null || textObject == null)
                 return;
@@ -516,9 +534,9 @@ namespace OFDViewer.Render
             if (textRenderer == null)
                 return;
 
-            // 计算第一个文字的位置（边界矩形位置 + TextCode内部坐标，都转换为像素）
-            float startX = boundaryX + renderContext.MillimetersToPixels((float)textCode.X);
-            float startY = boundaryY + renderContext.MillimetersToPixels((float)textCode.Y);
+            // 计算第一个文字的位置（对象局部坐标，转换为像素）
+            float startX = renderContext.MillimetersToPixels((float)textCode.X);
+            float startY = renderContext.MillimetersToPixels((float)textCode.Y);
 
             // 将TextCode.DeltaX和DeltaY转换为double数组（如果存在）
             double[] deltaXArray = new double[0];
@@ -657,10 +675,8 @@ namespace OFDViewer.Render
         /// </summary>
         /// <param name="renderCtxObj">渲染上下文对象</param>
         /// <param name="textCode">文本代码</param>
-        /// <param name="boundaryX">边界X坐标</param>
-        /// <param name="boundaryY">边界Y坐标</param>
         /// <param name="textStyle">文本样式</param>
-        private void RenderTextCodeWithoutCGTransforms(RenderContextObject renderCtxObj, TextCode textCode, float boundaryX, float boundaryY, TextStyle textStyle)
+        private void RenderTextCodeWithoutCGTransforms(RenderContextObject renderCtxObj, TextCode textCode, TextStyle textStyle)
         {
             if (renderCtxObj?.RenderContext == null || textCode == null)
                 return;
@@ -670,9 +686,9 @@ namespace OFDViewer.Render
             if (textRenderer == null)
                 return;
 
-            // 计算第一个文字的位置（边界矩形位置 + TextCode内部坐标，都转换为像素）
-            float startX = boundaryX + renderContext.MillimetersToPixels((float)textCode.X);
-            float startY = boundaryY + renderContext.MillimetersToPixels((float)textCode.Y);
+            // 计算第一个文字的位置（对象局部坐标，转换为像素）
+            float startX = renderContext.MillimetersToPixels((float)textCode.X);
+            float startY = renderContext.MillimetersToPixels((float)textCode.Y);
 
             // 将TextCode.DeltaX和DeltaY转换为double数组（如果存在）
             double[] deltaXArray = new double[0];

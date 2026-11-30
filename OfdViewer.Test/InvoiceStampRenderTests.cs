@@ -8,6 +8,56 @@ namespace OFDViewer.Tests;
 public class InvoiceStampRenderTests
 {
     [Fact]
+    public void UpperArcEndCharactersHaveCompleteOppositelySlantedStrokes()
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "Samples", "signedFile.ofd");
+        using var renderer = new OfdRenderer(path, new RenderConfig(508));
+        using var page = SKBitmap.Decode(renderer.RenderPageToBitmap());
+
+        // 每毫米 20 像素。按两个字各自的 3 × 3 mm 边界取样。
+        CheckStrokes(page, 1856, 304, -5); // 全
+        CheckStrokes(page, 2288, 303, 5);  // 章
+    }
+
+    private static void CheckStrokes(SKBitmap page, int left, int top, int horizontalStep)
+    {
+        bool HasInk(int x, int y)
+        {
+            if (x < 0 || x >= 60 || y < 0 || y >= 60) return false;
+            var pixel = page.GetPixel(left + x, top + y);
+            return pixel.Red - pixel.Green > 100;
+        }
+
+        var bounds = SKRectI.Empty;
+        int ink = 0, alongStroke = 0, mirrored = 0;
+        for (int y = 0; y < 60; y++)
+        for (int x = 0; x < 60; x++)
+        {
+            if (!HasInk(x, y)) continue;
+            var point = new SKRectI(x, y, x + 1, y + 1);
+            bounds = SKRectI.Union(bounds, point);
+            ink++;
+            // 两端字的横画分别旋转约 ±71°，沿横画取样应比沿镜像方向更常命中。
+            if (FollowsStroke(x, y, horizontalStep)) alongStroke++;
+            if (FollowsStroke(x, y, -horizontalStep)) mirrored++;
+        }
+
+        Assert.True(ink > 140 && bounds.Width >= 30 && bounds.Height >= 30,
+            $"Ink {ink}, bounds {bounds}");
+        Assert.True(alongStroke > mirrored, $"Along stroke {alongStroke}, mirrored {mirrored}");
+
+        bool FollowsStroke(int x, int y, int step)
+        {
+            for (int dy = 1; dy <= 14; dy++)
+            {
+                int dx = (int)Math.Round(step * dy / 14.0);
+                if (!HasInk(x + dx, y + dy)) return false;
+            }
+            return true;
+        }
+    }
+
+    [Fact]
     public void InvoiceOverlaysBothRingsAndTextOnlyInsideSignatureBoundary()
     {
         // 254 DPI 对应每毫米 10 像素，章面边界为 (900, 80, 300, 200)。
