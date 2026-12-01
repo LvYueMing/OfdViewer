@@ -154,6 +154,52 @@ public class RenderEffectsTests
     }
 
     /// <summary>
+    /// 验证嵌入字体的显式字形映射在单段和多段文字中生效，且替换后的字形与后续字符落在预期位置。
+    /// </summary>
+    /// <param name="codeCount">映射所消耗的源字符数。</param>
+    /// <param name="source">映射前的字符，例如 W 或 WW。</param>
+    /// <param name="expectedGlyphs">用于构造对照页的字符，例如 I 或 II。</param>
+    /// <param name="multipleSegments">是否在映射所在段之前插入独立的文字段。</param>
+    [Theory]
+    [InlineData(1, "W", "I", false)]
+    [InlineData(1, "W", "I", true)]
+    [InlineData(2, "WW", "I", true)]
+    [InlineData(1, "W", "II", true)]
+    public void TextCodeSegmentsUseEmbeddedGlyphIds(int codeCount, string source, string expectedGlyphs, bool multipleSegments)
+    {
+        // 读取字体文件字节，三个 OFD 样本都嵌入这份字体。
+        using var typeface = SKTypeface.FromFamilyName("Arial");
+        using var fontStream = typeface.OpenStream();
+        using var fontData = SKData.Create(fontStream);
+        using var embeddedTypeface = SKTypeface.FromData(fontData);
+        // 从实际嵌入的字体中取得 I 的字形编号，确认它存在且与源字符 W 的字形编号不同。
+        ushort glyph = embeddedTypeface.GetGlyph('I');
+        Assert.NotEqual((ushort)0, glyph);
+        Assert.NotEqual(embeddedTypeface.GetGlyph('W'), glyph);
+
+        // 按预期字形数重复 I 的编号。源字符数和目标字形数可以不同，例如 WW 映射为 I。
+        string ids = string.Join(" ", Enumerable.Repeat(glyph, expectedGlyphs.Length));
+        // 多段用例先画一段 A，映射位置从整个对象的第 1 个零基索引开始。
+        string first = multipleSegments ? """<TextCode X="1" Y="5">A</TextCode>""" : "";
+        int codePosition = multipleSegments ? 1 : 0;
+        const string start = """<TextObject ID="3" Boundary="1 1 13 13" Font="9" Size="3">""";
+        // 映射所在段有自己的起点。末尾的 A 保留原字形，用来检查映射后的累计偏移。
+        const string second = """<TextCode X="2" Y="10" DeltaX="3 3" DeltaY="1 1">""";
+        // 实际页保留源字符，由 CGTransform 指定应绘制的字形。
+        using var actual = Render($"""
+            {start}<CGTransform CodePosition="{codePosition}" CodeCount="{codeCount}" GlyphCount="{expectedGlyphs.Length}">
+            <Glyphs>{ids}</Glyphs></CGTransform>{first}{second}{source}A</TextCode></TextObject>
+            """, fontData: fontData);
+        // 预期页直接写入目标字符，用普通文字路径得到正确外观。
+        using var expected = Render($"{start}{first}{second}{expectedGlyphs}A</TextCode></TextObject>", fontData: fontData);
+        // 未映射页直接绘制源字符，用于确认字形替换确实改变了输出。
+        using var unmapped = Render($"{start}{first}{second}{source}A</TextCode></TextObject>", fontData: fontData);
+        // 整页逐像素比较，同时检查字形、段起点和末尾 A 的位置。
+        Assert.Equal(expected.Pixels, actual.Pixels);
+        Assert.False(unmapped.Pixels.SequenceEqual(actual.Pixels));
+    }
+
+    /// <summary>
     /// 构造可指定填充和裁剪区域的矩形路径 XML。
     /// </summary>
     private static string PathWithFill(string effect, string clips = "") => $"""
@@ -166,7 +212,7 @@ public class RenderEffectsTests
     /// <summary>
     /// 构造包含指定页面内容的内存 OFD 包，并按给定分辨率渲染为位图。
     /// </summary>
-    private static SKBitmap Render(string content, float dpi = 254)
+    private static SKBitmap Render(string content, float dpi = 254, SKData? fontData = null)
     {
         const string ns = "http://www.ofdspec.org/2016";
         using var stream = new MemoryStream();
@@ -199,7 +245,14 @@ public class RenderEffectsTests
                 encoded.SaveTo(entry);
                 media += $"<MultiMedia ID='{id}' Type='Image' Format='PNG'><MediaFile>{id}.png</MediaFile></MultiMedia>";
             }
-            Xml("Doc_0/DocumentRes.xml", $"<Res xmlns='{ns}' BaseLoc='Res'><DrawParams><DrawParam ID='8' LineWidth='2'/></DrawParams><Fonts><Font ID='9' FontName='Arial'/></Fonts><MultiMedias>{media}</MultiMedias></Res>");
+            string fontFile = "";
+            if (fontData != null)
+            {
+                using var entry = archive.CreateEntry("Doc_0/Res/test.ttf").Open();
+                fontData.SaveTo(entry);
+                fontFile = "<FontFile>test.ttf</FontFile>";
+            }
+            Xml("Doc_0/DocumentRes.xml", $"<Res xmlns='{ns}' BaseLoc='Res'><DrawParams><DrawParam ID='8' LineWidth='2'/></DrawParams><Fonts><Font ID='9' FontName='Arial'>{fontFile}</Font></Fonts><MultiMedias>{media}</MultiMedias></Res>");
         }
         stream.Position = 0;
         using var renderer = new OfdRenderer(stream, new RenderConfig(dpi));

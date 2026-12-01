@@ -485,263 +485,75 @@ namespace OFDViewer.Render
 
             using var fill = (renderContext as SkiaRenderContext)?.BeginFill(renderCtxObj, textStyle.ComplexFill, textObject, this);
 
-            // 判断处理情况：
-            // 1. 一个TextObject有一个或多个TextCode，但没有CGTransform - 直接按照多个TextCode处理
-            // 2. 一个TextObject有一个TextCode，有一个或多个CGTransform - 使用CGTransform处理
-            // 3. 一个TextObject有多个TextCode，并且有一个或多个CGTransform - 不处理CGTransform，直接按照多个TextCode处理
-            bool hasCGTransforms = textObject.CGTransforms != null && textObject.CGTransforms.Count > 0;
-            bool hasMultipleTextCodes = textObject.TextCodes != null && textObject.TextCodes.Count > 1;
-
-            // 情况2：只有一个TextCode且有CGTransform，使用CGTransform处理
-            if (!hasMultipleTextCodes && textObject.TextCodes.Count == 1 && hasCGTransforms)
+            // CodePosition 按整个文字对象的字符顺序计数，各段仍使用自己的起点和偏移。
+            var transforms = textObject.CGTransforms?
+                .Where(transform => transform.CodePosition >= 0 && transform.CodeCount > 0)
+                .ToLookup(transform => transform.CodePosition);
+            int codeOffset = 0;
+            foreach (var textCode in textObject.TextCodes)
             {
-                var textCode = textObject.TextCodes[0];
-                if (!string.IsNullOrEmpty(textCode.Text))
-                {
-                    RenderSingleTextCodeWithCGTransforms(renderCtxObj, textObject, textCode, textStyle);
-                }
-            }
-            else
-            {
-                // 情况1和3：按照多个TextCode处理，不使用CGTransform
-                foreach (var textCode in textObject.TextCodes)
-                {
-                    if (string.IsNullOrEmpty(textCode.Text))
-                        continue;
-
-                    RenderTextCodeWithoutCGTransforms(renderCtxObj, textCode, textStyle);
-                }
+                if (string.IsNullOrEmpty(textCode.Text)) continue;
+                codeOffset += RenderTextCode(renderCtxObj, textCode, textStyle, transforms, codeOffset);
             }
 
-            // 恢复渲染状态
             renderContext.RestoreState();
         }
 
         /// <summary>
-        /// 渲染单个TextCode带字符变换的文本（情况2）
-        /// 优化：使用批量绘制提高性能，确保编码和字型一一对应，不要遗漏编码
+        /// 从本段起点绘制字符或显式字形，按实际绘制的字形数使用位置偏移。
         /// </summary>
-        /// <param name="renderCtxObj">渲染上下文对象</param>
-        /// <param name="textObject">文本对象</param>
-        /// <param name="textCode">文本代码</param>
-        /// <param name="textStyle">文本样式</param>
-        private void RenderSingleTextCodeWithCGTransforms(RenderContextObject renderCtxObj, CT_Text textObject, TextCode textCode, TextStyle textStyle)
+        /// <param name="renderCtxObj">当前页面的渲染上下文。</param>
+        /// <param name="textCode">本段文本及其字形定位数据。</param>
+        /// <param name="textStyle">文字的字体与绘制样式。</param>
+        /// <param name="transforms">按对象内起始字符位置索引的字形映射。</param>
+        /// <param name="codeOffset">本段之前的字符数。</param>
+        /// <returns>本段包含的字符数。</returns>
+        private int RenderTextCode(RenderContextObject renderCtxObj, TextCode textCode, TextStyle textStyle,
+            ILookup<int, CT_CGTransform>? transforms, int codeOffset)
         {
-            if (renderCtxObj?.RenderContext == null || textObject == null)
-                return;
+            var context = renderCtxObj.RenderContext;
+            var characters = textCode.Text.EnumerateRunes().ToArray();
+            if (context is not ITextRenderer textRenderer) return characters.Length;
 
-            var renderContext = renderCtxObj.RenderContext;
-            var textRenderer = renderContext as ITextRenderer;
-            if (textRenderer == null)
-                return;
+            float x = context.MillimetersToPixels((float)textCode.X);
+            float y = context.MillimetersToPixels((float)textCode.Y);
+            var deltaX = textCode.DeltaX.ToDoubleArray() ?? [];
+            var deltaY = textCode.DeltaY.ToDoubleArray() ?? [];
+            int glyphOffset = 0;
 
-            // 计算第一个文字的位置（对象局部坐标，转换为像素）
-            float startX = renderContext.MillimetersToPixels((float)textCode.X);
-            float startY = renderContext.MillimetersToPixels((float)textCode.Y);
-
-            // 将TextCode.DeltaX和DeltaY转换为double数组（如果存在）
-            double[] deltaXArray = new double[0];
-            if (textCode.DeltaX != null)
+            // DeltaX 和 DeltaY 按字形排列，映射消耗的字符数可与实际字形数不同。
+            void AdvanceGlyph()
             {
-                deltaXArray = textCode.DeltaX.ToDoubleArray();
-                if (deltaXArray == null)
-                {
-                    deltaXArray = new double[0];
-                }
+                if (glyphOffset < deltaX.Length) x += context.MillimetersToPixels((float)deltaX[glyphOffset]);
+                if (glyphOffset < deltaY.Length) y += context.MillimetersToPixels((float)deltaY[glyphOffset]);
+                glyphOffset++;
             }
 
-            double[] deltaYArray = new double[0];
-            if (textCode.DeltaY != null)
+            int index = 0;
+            while (index < characters.Length)
             {
-                deltaYArray = textCode.DeltaY.ToDoubleArray();
-                if (deltaYArray == null)
+                var transform = transforms?[codeOffset + index]
+                    .FirstOrDefault(candidate => candidate.CodeCount <= characters.Length - index);
+                var glyphIds = transform?.Glyphs.ToIntArray();
+                if (transform != null && glyphIds is { Length: > 0 } &&
+                    glyphIds.All(id => id is >= 0 and <= ushort.MaxValue))
                 {
-                    deltaYArray = new double[0];
-                }
-            }
-
-            int charIndex = 0;
-            float currentX = startX;
-            float currentY = startY;
-            List<GlyphInfo> glyphInfos = new List<GlyphInfo>();
-
-            // 遍历文本中的每个字符，收集所有需要绘制的字形信息
-            if (textObject.CGTransforms.Count == 1 && textObject.CGTransforms[0].CodeCount == textCode.Text.Length)
-            {
-                // 优化：只有一个CGTransform且CodeCount等于文本长度，直接处理
-                var cgTransform = textObject.CGTransforms[0];
-                if (cgTransform.Glyphs != null)
-                {
-                    var glyphs = cgTransform.Glyphs.ToIntArray();
-                    if (glyphs != null && glyphs.Length > 0)
+                    var glyphs = new GlyphInfo[glyphIds.Length];
+                    for (int i = 0; i < glyphIds.Length; i++)
                     {
-                        for (int i = 0; i < textCode.Text.Length; i++)
-                        {
-                            int glyphIndex = Math.Min(i, glyphs.Length - 1);
-                            string glyph = glyphs[glyphIndex].ToString();
-
-                            if (!string.IsNullOrEmpty(glyph))
-                            {
-                                glyphInfos.Add(new GlyphInfo(currentX, currentY, glyph));
-                            }
-
-                            if (i < deltaXArray.Length)
-                            {
-                                currentX += renderContext.MillimetersToPixels((float)deltaXArray[i]);
-                            }
-                            if (i < deltaYArray.Length)
-                            {
-                                currentY += renderContext.MillimetersToPixels((float)deltaYArray[i]);
-                            }
-                        }
+                        glyphs[i] = new GlyphInfo(x, y, glyphIds[i].ToString());
+                        AdvanceGlyph();
                     }
+                    textRenderer.DrawGlyphs(glyphs, textStyle);
+                    index += transform.CodeCount;
                 }
-
-                // 批量绘制所有字形
-                if (glyphInfos.Count > 0)
+                else
                 {
-                    textRenderer.DrawGlyphs(glyphInfos.ToArray(), textStyle);
+                    textRenderer.DrawText(x, y, characters[index++].ToString(), textStyle);
+                    AdvanceGlyph();
                 }
             }
-            else
-            {
-                // 多个CGTransform或长度不匹配，逐个字符查找对应的CGTransform
-                while (charIndex < textCode.Text.Length)
-                {
-                    var cgTransform = textObject.CGTransforms.FirstOrDefault(t =>
-                        t.CodePosition <= charIndex && t.CodePosition + t.CodeCount > charIndex);
-
-                    if (cgTransform != null && cgTransform.Glyphs != null)
-                    {
-                        var glyphs = cgTransform.Glyphs.ToIntArray();
-                        if (glyphs != null && glyphs.Length > 0)
-                        {
-                            // 处理当前CGTransform对应的所有字符
-                            int endIndex = Math.Min(cgTransform.CodePosition + cgTransform.CodeCount, textCode.Text.Length);
-                            for (int i = charIndex; i < endIndex; i++)
-                            {
-                                int relativePosition = i - cgTransform.CodePosition;
-                                int glyphIndex = Math.Min(relativePosition, glyphs.Length - 1);
-                                string glyph = glyphs[glyphIndex].ToString();
-
-                                if (!string.IsNullOrEmpty(glyph))
-                                {
-                                    glyphInfos.Add(new GlyphInfo(currentX, currentY, glyph));
-                                }
-
-                                // 计算下一个字符的位置
-                                if (i < deltaXArray.Length)
-                                {
-                                    currentX += renderContext.MillimetersToPixels((float)deltaXArray[i]);
-                                }
-                                if (i < deltaYArray.Length)
-                                {
-                                    currentY += renderContext.MillimetersToPixels((float)deltaYArray[i]);
-                                }
-                            }
-                        }
-
-                        // 跳过当前CGTransform处理的字符数
-                        charIndex += cgTransform.CodeCount;
-                    }
-                    else
-                    {
-                        string currentChar = textCode.Text.Substring(charIndex, 1);
-                        glyphInfos.Add(new GlyphInfo(currentX, currentY, currentChar));
-                        charIndex++;
-
-                        // 计算下一个字符的位置
-                        if (charIndex - 1 < deltaXArray.Length)
-                        {
-                            currentX += renderContext.MillimetersToPixels((float)deltaXArray[charIndex - 1]);
-                        }
-                        if (charIndex - 1 < deltaYArray.Length)
-                        {
-                            currentY += renderContext.MillimetersToPixels((float)deltaYArray[charIndex - 1]);
-                        }
-                    }
-                }
-
-                foreach (var glyphInfo in glyphInfos)
-                {
-                    // 绘制字形
-                    textRenderer.DrawText(glyphInfo.X, glyphInfo.Y, glyphInfo.Glyph, textStyle);
-                }
-            }
-        }
-
-        /// <summary>
-        /// 渲染TextCode不带字符变换的文本（情况1和3）
-        /// 优化：使用批量绘制提高性能
-        /// </summary>
-        /// <param name="renderCtxObj">渲染上下文对象</param>
-        /// <param name="textCode">文本代码</param>
-        /// <param name="textStyle">文本样式</param>
-        private void RenderTextCodeWithoutCGTransforms(RenderContextObject renderCtxObj, TextCode textCode, TextStyle textStyle)
-        {
-            if (renderCtxObj?.RenderContext == null || textCode == null)
-                return;
-
-            var renderContext = renderCtxObj.RenderContext;
-            var textRenderer = renderContext as ITextRenderer;
-            if (textRenderer == null)
-                return;
-
-            // 计算第一个文字的位置（对象局部坐标，转换为像素）
-            float startX = renderContext.MillimetersToPixels((float)textCode.X);
-            float startY = renderContext.MillimetersToPixels((float)textCode.Y);
-
-            // 将TextCode.DeltaX和DeltaY转换为double数组（如果存在）
-            double[] deltaXArray = new double[0];
-            if (textCode.DeltaX != null)
-            {
-                deltaXArray = textCode.DeltaX.ToDoubleArray();
-                if (deltaXArray == null)
-                {
-                    deltaXArray = new double[0];
-                }
-            }
-
-            double[] deltaYArray = new double[0];
-            if (textCode.DeltaY != null)
-            {
-                deltaYArray = textCode.DeltaY.ToDoubleArray();
-                if (deltaYArray == null)
-                {
-                    deltaYArray = new double[0];
-                }
-            }
-
-            float currentX = startX;
-            float currentY = startY;
-            List<GlyphInfo> glyphInfos = new List<GlyphInfo>();
-
-            // 遍历每个字符，考虑DeltaX和DeltaY偏移，收集所有需要绘制的字形信息
-            for (int i = 0; i < textCode.Text.Length; i++)
-            {
-                // 获取当前字符
-                string currentChar = textCode.Text.Substring(i, 1);
-
-                // 添加到字形信息列表
-                glyphInfos.Add(new GlyphInfo(currentX, currentY, currentChar));
-
-                // 计算下一个字符的位置（根据DeltaX和DeltaY，转换为像素）
-                if (i < deltaXArray.Length)
-                {
-                    currentX += renderContext.MillimetersToPixels((float)deltaXArray[i]);
-                }
-                if (i < deltaYArray.Length)
-                {
-                    currentY += renderContext.MillimetersToPixels((float)deltaYArray[i]);
-                }
-            }
-
-            foreach (var glyphInfo in glyphInfos)
-            {
-                // 绘制字形
-                textRenderer.DrawText(glyphInfo.X, glyphInfo.Y, glyphInfo.Glyph, textStyle);
-            }
-
+            return characters.Length;
         }
 
         /// <summary>
