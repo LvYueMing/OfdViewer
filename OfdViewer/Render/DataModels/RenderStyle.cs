@@ -7,6 +7,11 @@ namespace OFDViewer.Render.DataModels
     public class RenderStyle
     {
         /// <summary>
+        /// 图元自身或其绘制参数指定的 OFD 填充颜色定义。渲染器根据其中的渐变或底纹定义创建着色器。
+        /// </summary>
+        internal OFDViewer.Models.PageDesc.Colors.CT_Color? ComplexFill { get; set; }
+
+        /// <summary>
         /// 颜色（ARGB格式）
         /// </summary>
         public ColorARGB Color { get; set; } = ColorARGB.Black; // 默认黑色
@@ -130,6 +135,12 @@ namespace OFDViewer.Render.DataModels
     /// </summary>
     public class ImageStyle : RenderStyle
     {
+        /// <summary>
+        /// OFD 图像蒙版的编码字节。蒙版中白色区域保留主图，黑色区域使主图透明，露出下层内容。
+        /// 值为 <see langword="null"/> 时直接绘制主图。
+        /// </summary>
+        internal byte[]? Mask { get; set; }
+
         /// <summary>
         /// 是否保持纵横比
         /// </summary>

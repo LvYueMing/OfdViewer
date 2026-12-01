@@ -10,7 +10,7 @@ namespace OFDViewer.Render.Implementation
     /// 基于SkiaSharp的渲染上下文实现
     /// 实现IRenderContext及所有辅助渲染接口
     /// </summary>
-    public class SkiaRenderContext : IRenderContext, IGraphicRenderer, ITextRenderer, IImageRenderer, IPathRenderer
+    public partial class SkiaRenderContext : IRenderContext, IGraphicRenderer, ITextRenderer, IImageRenderer, IPathRenderer
     {
         #region 私有字段
         /// <summary>
@@ -33,6 +33,38 @@ namespace OFDViewer.Render.Implementation
         /// 当前绘制路径
         /// </summary>
         private SKPath _currentPath;
+        internal SKPath CurrentPath => _currentPath;
+        internal SKCanvas Canvas => _canvas;
+
+        /// <summary>
+        /// 将绘制指令录制为可重复使用的图画，供底纹和网格渐变填充使用。
+        /// </summary>
+        /// <param name="bounds">录制内容在局部坐标系中的边界。</param>
+        /// <param name="draw">在录制画布上执行绘制的回调。</param>
+        /// <returns>包含绘制指令的图画，由调用方负责释放。</returns>
+        internal SKPicture RecordPicture(SKRect bounds, Action draw)
+        {
+            // 绘图指令录制器，它记录“画什么、怎么画”，例如填充路径、绘制文字或图像。
+            // 录制完成后得到一个 SKPicture，可以在其他画布上重放
+            using var recorder = new SKPictureRecorder();
+            var previousCanvas = _canvas;
+            var previousPath = _currentPath;
+            _canvas = recorder.BeginRecording(bounds);
+            // BeginPath 会释放当前路径，录制前先解除对外层路径的引用。
+            _currentPath = null!;
+            try
+            {
+                draw();
+                return recorder.EndRecording();
+            }
+            finally
+            {
+                // 即使回调抛出异常，也要释放录制路径并恢复外层绘制状态。
+                _currentPath?.Dispose();
+                _currentPath = previousPath;
+                _canvas = previousCanvas;
+            }
+        }
         /// <summary>
         /// SKTypeface缓存，避免重复创建字体对象
         /// 缓存键：字体名称_字体粗细_斜体
@@ -232,7 +264,7 @@ namespace OFDViewer.Render.Implementation
 
             // 创建或重新创建画布
             _canvas?.Dispose();
-            _canvas = new SKCanvas(_bitmap); 
+            _canvas = new SKCanvas(_bitmap);
 
             // 设置初始渲染质量
             SetRenderQuality(_config.Quality);
@@ -667,8 +699,10 @@ namespace OFDViewer.Render.Implementation
                 _reusablePaint.Style = style.Stroke ? SKPaintStyle.StrokeAndFill : SKPaintStyle.Fill;
                 _reusablePaint.StrokeWidth = style.StrokeWidth;
                 _reusablePaint.Color = ConvertToSKColor(style.Color, style.Alpha);
+                // 渐变或底纹文字使用当前着色器；绘制纯色文字时传入 null，清除复用画笔上一次的着色器。
+                _reusablePaint.Shader = _fillShader;
                 _reusablePaint.BlendMode = SKBlendMode.SrcOver; // 设置混合模式，确保文字颜色正确
-                
+
                 // 优化：设置字体渲染质量
                 //_reusablePaint.TextEncoding = SKTextEncoding.Utf8;
 
@@ -765,9 +799,10 @@ namespace OFDViewer.Render.Implementation
             lock (_reusablePaintLock)
             {
                 _reusablePaint.IsAntialias = _config.AntiAlias;
-                _reusablePaint.Style = style.Stroke ? SKPaintStyle.StrokeAndFill : SKPaintStyle.Fill; 
+                _reusablePaint.Style = style.Stroke ? SKPaintStyle.StrokeAndFill : SKPaintStyle.Fill;
                 _reusablePaint.StrokeWidth = style.StrokeWidth;
                 _reusablePaint.Color = ConvertToSKColor(style.Color, style.Alpha);
+                _reusablePaint.Shader = _fillShader;
 
                 List<ushort> allGlyphs = new List<ushort>();
                 List<SKPoint> allPositions = new List<SKPoint>();
@@ -784,7 +819,7 @@ namespace OFDViewer.Render.Implementation
                 var run = builder.AllocatePositionedRun(skFont, glyphs.Length);
                 run.SetGlyphs(allGlyphs.ToArray());
                 run.SetPositions(allPositions.ToArray());
-               
+
                 using var positionedTextBlob = builder.Build();
 
                 _canvas.DrawText(positionedTextBlob, 0, 0, _reusablePaint);
@@ -853,7 +888,7 @@ namespace OFDViewer.Render.Implementation
         /// <param name="style">图像样式</param>
         public void DrawImage(float x, float y, float width, float height, byte[] imageData, ImageStyle style)
         {
-            if (_canvas == null  || imageData == null || imageData.Length == 0) return;
+            if (_canvas == null || imageData == null || imageData.Length == 0) return;
             if (imageData.Length > _config.MaxEncodedImageBytes) return;
 
             DrawEncodedImage(x, y, width, height, imageData, style);
@@ -885,32 +920,77 @@ namespace OFDViewer.Render.Implementation
             }
         }
 
-        private void DrawEncodedImage(
-            float x,
-            float y,
-            float width,
-            float height,
-            byte[] encodedImage,
-            ImageStyle style)
+        /// <summary>
+        /// 将编码图像绘制到目标矩形中，有蒙版时按蒙版亮度控制主图的可见性。
+        /// </summary>
+        /// <param name="x">目标矩形左边缘在当前画布坐标系中的位置。</param>
+        /// <param name="y">目标矩形上边缘在当前画布坐标系中的位置。</param>
+        /// <param name="width">目标矩形的宽度。</param>
+        /// <param name="height">目标矩形的高度。</param>
+        /// <param name="encodedImage">主图的编码字节，例如 PNG 或 JPEG 文件内容。</param>
+        /// <param name="style">图像的不透明度和可选蒙版。</param>
+        private void DrawEncodedImage(float x, float y, float width, float height, byte[] encodedImage, ImageStyle style)
         {
+            // 将主图字节复制到 Skia 的数据缓冲区，using var 会在方法退出时释放它。
             using var imageData = SKData.CreateCopy(encodedImage);
+            // 创建解码器，先从图像头读取原始像素尺寸。
             using var codec = SKCodec.Create(imageData);
-            if (codec == null) return;
+            if (codec == null) return; // 无法识别主图格式，跳过当前图像。
 
+            // 先转为 long 再相乘，避免大尺寸图像的像素数在 32 位乘法中溢出。
             long pixelCount = (long)codec.Info.Width * codec.Info.Height;
+            // 主图的宽高都必须为正，且总像素数必须在配置的解码上限内。
             if (codec.Info.Width <= 0 || codec.Info.Height <= 0 ||
                 pixelCount > _config.MaxDecodedImagePixels)
             {
-                return;
+                return; // 尺寸检查未通过，提前退出，避免继续解码。
             }
 
+            // 从编码数据创建可绘制的主图，Skia 可在实际绘制时解码像素。
             using var skImage = SKImage.FromEncodedData(imageData);
-            if (skImage == null) return;
+            if (skImage == null) return; // 主图创建失败，跳过绘制。
 
-            lock (_reusablePaintLock)
+            // SKRect 接收左、上、右、下四个边界，因此右边界和下边界需加上宽高。
+            var rect = new SKRect(x, y, x + width, y + height);
+            // 画笔的 Alpha 控制整张主图的不透明度，255 表示保留原图的不透明度。
+            using var paint = new SKPaint { Color = SKColors.White.WithAlpha(style.Alpha) };
+            // 无蒙版时可直接画到当前画布。
+            if (style.Mask == null)
             {
-                _reusablePaint.IsAntialias = style.InterpolationMode != ImageInterpolationMode.LowQuality;
-                _canvas?.DrawImage(skImage, new SKRect(x, y, x + width, y + height), _reusablePaint);
+                _canvas.DrawImage(skImage, rect, paint); // 将整张主图缩放到目标矩形。
+                return; // 主图已画完，无需创建临时图层。
+            }
+            // 先检查蒙版的编码字节数，超过上限时跳过当前图像。
+            if (style.Mask.Length > _config.MaxEncodedImageBytes) return;
+            // 复制蒙版字节，供 Skia 读取。
+            using var maskData = SKData.CreateCopy(style.Mask);
+            // 创建蒙版解码器，读取蒙版自身的宽高。
+            using var maskCodec = SKCodec.Create(maskData);
+            // 蒙版也要独立检查格式和像素数，小文件解码后仍可能占用大量内存。
+            if (maskCodec == null || (long)maskCodec.Info.Width * maskCodec.Info.Height > _config.MaxDecodedImagePixels)
+                return; // 蒙版不可用时跳过整张图像，避免露出本应遮住的内容。
+            // 从通过检查的编码数据创建可绘制的蒙版图像。
+            using var mask = SKImage.FromEncodedData(maskData);
+            if (mask == null) return; // 蒙版创建失败，此时主图尚未画到画布。
+            // 将蒙版亮度转换为 Alpha，白色对应不透明，黑色对应透明。
+            using var luminance = SKColorFilter.CreateLumaColor();
+            // DstIn 用蒙版的 Alpha 乘以已绘制的主图像素，保留主图颜色。
+            using var maskPaint = new SKPaint { ColorFilter = luminance, BlendMode = SKBlendMode.DstIn };
+            // 为主图和蒙版创建临时图层，记录保存层级，使蒙版只作用于这张主图。
+            int state = _canvas.SaveLayer(rect, null);
+            // 将两次绘制放在 try 内，绘制异常时也会执行下面的图层恢复。
+            try
+            {
+                // 先画主图，作为 DstIn 的目标图像（Dst）。
+                _canvas.DrawImage(skImage, rect, paint);
+                // 再将蒙版画到同一矩形，白色区域保留主图，黑色区域透出下层。
+                _canvas.DrawImage(mask, rect, maskPaint);
+            }
+            // 正常完成和抛出异常都会执行此块。
+            finally
+            {
+                // 结束临时图层，将当前图层内容合成到下层，并恢复先前的画布状态。
+                _canvas.RestoreToCount(state);
             }
         }
 
@@ -1008,10 +1088,10 @@ namespace OFDViewer.Render.Implementation
         public void ArcTo(float rx, float ry, float angle, bool largeArc, bool sweep, float x, float y)
         {
             if (_currentPath == null) return;
-            
+
             // SkiaSharp的ArcTo参数与OFD的A命令参数有所不同
             // 需要进行参数转换
-            _currentPath.ArcTo(rx, ry, angle, 
+            _currentPath.ArcTo(rx, ry, angle,
                 largeArc ? SKPathArcSize.Large : SKPathArcSize.Small,
                 sweep ? SKPathDirection.Clockwise : SKPathDirection.CounterClockwise,
                 x, y);
@@ -1061,6 +1141,12 @@ namespace OFDViewer.Render.Implementation
         {
             if (_canvas == null || _currentPath == null) return;
 
+            if (_fillShader != null)
+            {
+                FillPath(style);
+                StrokePath(style);
+                return;
+            }
             // 填充和描边合并为一个绘制调用，提升性能
             using (var fillPaint = CreatePaintFromGraphStyle(style))
             {
@@ -1080,7 +1166,7 @@ namespace OFDViewer.Render.Implementation
             // 获取路径边界
             SKRect pathRect = new SKRect();
             _currentPath.GetBounds(out pathRect);
-            
+
             // 检查边界是否有效
             if (pathRect.Width <= 0 || pathRect.Height <= 0)
                 return;
@@ -1090,7 +1176,8 @@ namespace OFDViewer.Render.Implementation
             float translateY = -pathRect.Top;
             float scaleX = 1.0f / pathRect.Width;
             float scaleY = 1.0f / pathRect.Height;
-            SKMatrix normalizeMatrix = new SKMatrix {
+            SKMatrix normalizeMatrix = new SKMatrix
+            {
                 ScaleX = scaleX,
                 ScaleY = scaleY,
                 TransX = translateX * scaleX,
@@ -1121,7 +1208,7 @@ namespace OFDViewer.Render.Implementation
             paint.Color = ConvertToSKColor(style.Color, style.Alpha);
 
             // 设置渐变样式（如果有）
-            // paint.Shader = CreateGradientShader(style);
+            paint.Shader = _fillShader;
 
             return paint;
         }

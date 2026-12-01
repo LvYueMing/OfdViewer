@@ -28,7 +28,7 @@ namespace OFDViewer.Render
     /// OFD文档渲染服务
     /// 负责协调OFD文档的解析、渲染和结果管理
     /// </summary>
-    public class OfdRenderer : IDisposable
+    public partial class OfdRenderer : IDisposable
     {
         #region 私有字段
 
@@ -391,11 +391,25 @@ namespace OFDViewer.Render
         /// </summary>
         /// <param name="renderCtxObj">渲染上下文对象</param>
         /// <param name="blockItem">页面块对象</param>
-        private void RenderPageBlock(RenderContextObject renderCtxObj, object blockItem)
+        internal void RenderPageBlock(RenderContextObject renderCtxObj, object blockItem)
         {
             if (renderCtxObj?.RenderContext == null || blockItem == null)
                 return;
 
+            if (blockItem is CT_GraphicUnit { Clips.Count: > 0 } unit &&
+                renderCtxObj.RenderContext is SkiaRenderContext skia)
+            {
+                RenderClippedObject(renderCtxObj, skia, unit);
+                return;
+            }
+            DrawPageBlock(renderCtxObj, blockItem);
+        }
+
+        /// <summary>
+        /// 根据页面块的实际类型调用对应的绘制方法。图元裁剪由调用方处理。
+        /// </summary>
+        private void DrawPageBlock(RenderContextObject renderCtxObj, object blockItem)
+        {
             // 根据页面块类型调用相应的渲染方法
             switch (blockItem)
             {
@@ -442,7 +456,7 @@ namespace OFDViewer.Render
 
         #region 文本渲染
 
-        private void RenderTextObject(RenderContextObject renderCtxObj, TextObject textObject)
+        private void RenderTextObject(RenderContextObject renderCtxObj, CT_Text textObject)
         {
             if (renderCtxObj?.RenderContext == null || textObject == null)
                 return;
@@ -463,26 +477,13 @@ namespace OFDViewer.Render
 
             // 裁剪区已固定在页面上。将绘制原点移到 Boundary 左上角，后续按 TextCode 的局部坐标绘字。
             renderContext.Translate(boundaryX, boundaryY);
-            if (textObject.CTM.Count >= 6 && renderContext is SkiaRenderContext skiaContext)
-            {
-                var ctm = textObject.CTM.ToDoubleArray();
-                // 对局部坐标先应用 CTM，再叠加 Boundary 偏移，使字形和基线一起旋转、缩放或倾斜。
-                // OFD 的 [a b c d e f] 表示 x′ = ax + cy + e，y′ = bx + dy + f。
-                // 字形坐标已换算为像素，因此只有平移量 e、f 需要从毫米换算为像素。
-                skiaContext.ConcatMatrix(new SkiaSharp.SKMatrix
-                {
-                    ScaleX = (float)ctm[0],
-                    SkewY = (float)ctm[1],
-                    SkewX = (float)ctm[2],
-                    ScaleY = (float)ctm[3],
-                    TransX = renderContext.MillimetersToPixels((float)ctm[4]),
-                    TransY = renderContext.MillimetersToPixels((float)ctm[5]),
-                    Persp2 = 1
-                });
-            }
+            if (renderContext is SkiaRenderContext textContext)
+                textContext.ConcatMatrix(VectorMatrix(textObject.CTM, textContext.MmToPixel));
 
             // 转换文本样式
             var textStyle = ConvertToTextStyle(renderCtxObj, textObject);
+
+            using var fill = (renderContext as SkiaRenderContext)?.BeginFill(renderCtxObj, textStyle.ComplexFill, textObject, this);
 
             // 判断处理情况：
             // 1. 一个TextObject有一个或多个TextCode，但没有CGTransform - 直接按照多个TextCode处理
@@ -524,7 +525,7 @@ namespace OFDViewer.Render
         /// <param name="textObject">文本对象</param>
         /// <param name="textCode">文本代码</param>
         /// <param name="textStyle">文本样式</param>
-        private void RenderSingleTextCodeWithCGTransforms(RenderContextObject renderCtxObj, TextObject textObject, TextCode textCode, TextStyle textStyle)
+        private void RenderSingleTextCodeWithCGTransforms(RenderContextObject renderCtxObj, CT_Text textObject, TextCode textCode, TextStyle textStyle)
         {
             if (renderCtxObj?.RenderContext == null || textObject == null)
                 return;
@@ -789,6 +790,7 @@ namespace OFDViewer.Render
             style.HScale = (float)textObject.HScale;
 
             // 填充颜色（按照就近原则：图元属性 > 图元DrawParam > 图层DrawParam > 默认黑色）
+            style.ComplexFill = textObject.FillColor ?? drawParam?.FillColor;
             if (textObject.FillColor != null)
             {
                 style.Color = ConvertToARGB(textObject.FillColor, renderContext, isTemplate);
@@ -820,7 +822,7 @@ namespace OFDViewer.Render
             }
 
             // 透明度（使用文本对象属性，默认完全不透明）
-            style.Alpha = 255;
+            style.Alpha = (byte)textObject.Alpha;
 
             return style;
         }
@@ -879,26 +881,14 @@ namespace OFDViewer.Render
             // 设置裁剪区（在变换后的坐标系中，使用单位矩形作为裁剪区）
             renderContext.SetClipRect(boundaryX, boundaryY, boundaryWidth, boundaryHeight);
 
-            // 应用CTM变换矩阵（使用SKMatrix进行2D仿射变换）
-            if (pathObject.CTM != null && pathObject.CTM.Count >= 6)
-            {
-                // 先通过 Boundary 平移到页面空间，再通过 CTM 变换到对象空间
-                // Skia 中矩阵变换是 "反向作用"，因此代码中先平移再乘 CTM，效果等价于 OFD 的先 CTM 再平移
-                renderContext.Translate(boundaryX, boundaryY);
-                // 应用变换矩阵
-                ApplyVectorSpaceTransformMatrix(renderContext, pathObject.CTM);
-                // 开始绘制路径
-                pathRenderer.BeginPath();
-                // 解析并绘制路径
-                ParseAndRenderPath(pathRenderer, renderContext, pathObject.AbbreviatedData, 0, 0);
-            }
-            else
-            {
-                // 开始绘制路径
-                pathRenderer.BeginPath();
-                // 解析并绘制路径
-                ParseAndRenderPath(pathRenderer, renderContext, pathObject.AbbreviatedData, boundaryX, boundaryY);
-            }
+            renderContext.Translate(boundaryX, boundaryY);
+            var skia = (SkiaRenderContext)renderContext;
+            skia.ConcatMatrix(VectorMatrix(pathObject.CTM, skia.MmToPixel));
+            using var fill = skia.BeginFill(renderCtxObj, graphStyle.ComplexFill, pathObject, this);
+            pathRenderer.BeginPath();
+            ParseAndRenderPath(pathRenderer, renderContext, pathObject.AbbreviatedData);
+            skia.CurrentPath.FillType = pathObject.Rule == PathFillRule.EvenOdd
+                ? SKPathFillType.EvenOdd : SKPathFillType.Winding;
 
             // 根据样式绘制路径
             if (graphStyle.Fill && graphStyle.Stroke)
@@ -1041,6 +1031,7 @@ namespace OFDViewer.Render
             var drawParam = GetDrawParam(pathObject, layer, renderContext, isTemplate);
 
             // 填充颜色（按照就近原则：图元属性 > 图元DrawParam > 图层DrawParam > 默认透明色）
+            style.ComplexFill = pathObject.FillColor ?? drawParam?.FillColor;
             if (pathObject.FillColor != null)
             {
                 style.Color = ConvertToARGB(pathObject.FillColor, renderContext, isTemplate);
@@ -1172,33 +1163,12 @@ namespace OFDViewer.Render
                 ApplyDeviceSpaceTransformMatrix(renderContext, imageObject.CTM);
             }
 
-            // 从资源管理器获取图像数据
-            byte[] imageData = null;
-            if (renderContext.ResourceManager != null && imageObject.ResourceID != null)
-            {
-                // 首先尝试获取多媒体资源对象
-                var multiMedia = renderContext.ResourceManager.GetResource<MultiMedia>(imageObject.ResourceID.ToString());
-                if (multiMedia != null && multiMedia.MediaFile != null)
-                {
-                    // 从资源文件获取图像数据
-                    imageData = renderContext.ResourceManager.GetResourceFile(multiMedia.MediaFile.Path);
-
-                    // SkiaSharp 不支持 TIFF,需要处理,
-                    if (multiMedia.FormatString == "TIFF" || multiMedia.MediaFile.Path.ToUpper().Contains(".TIF"))
-                    {
-                        // 转换为 PNG 格式
-                        imageData = ConvertTIFF2PNG(imageData);
-                    }
-                    // 处理 JB2 格式图片
-                    else if (multiMedia.FormatString == "GBIG2" || multiMedia.MediaFile.Path.ToUpper().Contains(".JB2"))
-                    {
-                        // 转换为 PNG 格式
-                        imageData = ConvertJB2ToPNG(imageData);
-                    }
-                    else
-                    { }
-                }
-            }
+            byte[]? imageData = null;
+            if (_renderConfig.Dpi >= 300 && imageObject.Substitution.IsValid)
+                imageData = ReadImageResource(renderContext, imageObject.Substitution);
+            imageData ??= ReadImageResource(renderContext, imageObject.ResourceID);
+            if (imageObject.ImageMask.IsValid)
+                imageStyle.Mask = ReadImageResource(renderContext, imageObject.ImageMask);
 
             // 如果图像数据为空，跳过渲染
             if (imageData == null || imageData.Length == 0)
@@ -1236,9 +1206,6 @@ namespace OFDViewer.Render
             if (renderCtxObj?.RenderContext == null || imageObject == null)
                 return null;
 
-            IRenderContext renderContext = renderCtxObj.RenderContext;
-            bool isTemplate = renderCtxObj.IsTemplate;
-
             var style = new ImageStyle
             {
                 // 图像插值模式
@@ -1247,11 +1214,8 @@ namespace OFDViewer.Render
                 PreserveAspectRatio = true
             };
 
-            // 获取绘制参数（按照就近原则）
-            var drawParam = GetDrawParam(imageObject, null, renderContext, isTemplate) as CT_DrawParam;
-
             // 透明度（使用图像对象属性，默认完全不透明）
-            style.Alpha = 255;
+            style.Alpha = (byte)imageObject.Alpha;
 
             return style;
         }
@@ -1358,7 +1322,7 @@ namespace OFDViewer.Render
         /// <param name="renderContext">渲染上下文</param>
         /// <param name="isTemplate">是否为模板页</param>
         /// <returns>ColorARGB颜色值</returns>
-        private ColorARGB ConvertToARGB(CT_Color ofdColor, IRenderContext renderContext, bool isTemplate = false)
+        internal ColorARGB ConvertToARGB(CT_Color ofdColor, IRenderContext renderContext, bool isTemplate = false)
         {
             // 默认颜色为黑色
             if (ofdColor == null)
@@ -1614,75 +1578,6 @@ namespace OFDViewer.Render
                 float scaleY = renderContext.MillimetersToPixels((float)ctmArray[3]);
                 float transX = renderContext.MillimetersToPixels((float)ctmArray[4]);
                 float transY = renderContext.MillimetersToPixels((float)ctmArray[5]);
-
-                // 创建SKMatrix（注意：SKMatrix的顺序与OFD矩阵不同）
-                // SKMatrix的形式：
-                // | ScaleX  SkewX  TransX |
-                // | SkewY   ScaleY TransY |
-                // | 0       0      1      |
-
-                // 对应关系：
-                // ScaleX = scaleX (X轴缩放)
-                // SkewX = skewX (X轴倾斜)
-                // SkewY = skewY (Y轴倾斜)
-                // ScaleY = scaleY (Y轴缩放)
-                // TransX = transX (X轴平移)
-                // TransY = transY (Y轴平移)
-
-                var matrix = new SkiaSharp.SKMatrix
-                {
-                    ScaleX = scaleX,
-                    SkewX = skewX,
-                    SkewY = skewY,
-                    ScaleY = scaleY,
-                    TransX = transX,
-                    TransY = transY,
-                    Persp0 = 0,
-                    Persp1 = 0,
-                    Persp2 = 1
-                };
-
-                // 直接获取SkiaRenderContext并应用矩阵变换
-                var skiaContext = renderContext as SkiaRenderContext;
-                if (skiaContext != null)
-                {
-                    skiaContext.ConcatMatrix(matrix);
-                }
-            }
-        }
-
-
-        /// <summary>
-        /// 应用变换矩阵到渲染上下文（矢量空间）
-        /// </summary>
-        /// <param name="renderContext">渲染上下文</param>
-        /// <param name="ctm">CTM变换矩阵（OFD坐标系，单位：毫米）</param>
-        private void ApplyVectorSpaceTransformMatrix(IRenderContext renderContext, ST_Array ctm)
-        {
-            // 应用CTM变换矩阵（使用SKMatrix进行2D仿射变换）
-            if (ctm != null && ctm.Count >= 6)
-            {
-                // OFD中的CTM矩阵形式（3x3仿射变换矩阵）最后一列为[0, 0, 1]：
-                // | scaleX  skewX  0 |
-                // | skewY   scaleY 0 |
-                // | transX  transY 1 |
-
-                // 其中：
-                // scaleX: X轴缩放因子
-                // skewX: X轴倾斜因子（Y轴方向的倾斜）
-                // skewY: Y轴倾斜因子（X轴方向的倾斜）
-                // scaleY: Y轴缩放因子
-                // transX: X轴平移量
-                // transY: Y轴平移量
-
-                var ctmArray = ctm.ToDoubleArray();
-                // 获取CTM矩阵参数
-                float scaleX = (float)ctmArray[0];
-                float skewX = (float)ctmArray[1];
-                float skewY = (float)ctmArray[2];
-                float scaleY = (float)ctmArray[3];
-                float transX = (float)ctmArray[4];
-                float transY = (float)ctmArray[5];
 
                 // 创建SKMatrix（注意：SKMatrix的顺序与OFD矩阵不同）
                 // SKMatrix的形式：

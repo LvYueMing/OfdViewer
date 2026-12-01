@@ -7,6 +7,8 @@ namespace OFDViewer.Models.PageDesc.Colors.ColorItems
     /// </summary>
     public class AxialShdSegment
     {
+        private double _position;
+
         /// <summary>
         /// 段颜色
         /// </summary>
@@ -17,6 +19,13 @@ namespace OFDViewer.Models.PageDesc.Colors.ColorItems
         /// 段位置
         /// </summary>
         [XmlAttribute("Position")]
-        public double Position { get; set; }
+        public double Position
+        {
+            get => _position;
+            set { _position = value; PositionSpecified = true; }
+        }
+
+        [XmlIgnore]
+        public bool PositionSpecified { get; set; }
     }
 }

@@ -13,7 +13,7 @@ namespace OFDViewer.Models.PageDesc.Colors
         /// AxialShd：轴向渐变, 复杂颜色的一种。 描述见8.3.4.2 可选
         /// RadialShd：径向渐变, 复杂颜色的一种。 描述见8.3.4.3 可选
         /// GouraudShd：高洛德渐变, 复杂颜色的一种。 描述见8.3.4.4 可选
-        /// LaGouraudShd：格构高洛德渐变, 复杂颜色的一种。 描述见8.3.4.5 可选
+        /// LaGourandShd：格构高洛德渐变, 复杂颜色的一种。 描述见8.3.4.5 可选
         /// </summary>
         [XmlElement("Pattern", Type = typeof(CT_Pattern))]
         [XmlElement("AxialShd", Type = typeof(CT_AxialShd))]
@@ -21,6 +21,18 @@ namespace OFDViewer.Models.PageDesc.Colors
         [XmlElement("GouraudShd", Type = typeof(CT_GouraudShd))]
         [XmlElement("LaGourandShd", Type = typeof(CT_LaGouraudShd))]
         public BaseComplexColor ColorItem { get; set; }
+
+        /// <summary>
+        /// 同时读取规范正文中的拼写，写出时沿用项目 XSD 的 LaGourandShd。
+        /// 标准正文写的是 LaGouraudShd
+        /// 附录 A.13 的 Page.xsd 把元素名写成 LaGourandShd，把类型名写成 CT_LaGouraudShd
+        /// </summary>
+        [XmlElement("LaGouraudShd")]
+        public CT_LaGouraudShd? LatticeShadingAlias
+        {
+            get => null;
+            set { if (value != null) ColorItem = value; }
+        }
 
         /// <summary>
         /// 颜色值,指定了当前颜色空间下各通道的取值。Value的取值应符

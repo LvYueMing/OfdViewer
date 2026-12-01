@@ -13,6 +13,12 @@ namespace OFDViewer.Render.Implementation
     public class RenderContextObject
     {
         /// <summary>
+        /// 记录当前正在绘制的底纹。嵌套绘制遇到集合中已有的底纹时跳过该次引用，防止无限递归。
+        /// 每个底纹在绘制结束时移出集合，后续对象仍可使用同一底纹。
+        /// </summary>
+        internal HashSet<Models.PageDesc.Colors.CT_Pattern> ActivePatterns { get; } = [];
+
+        /// <summary>
         /// 渲染上下文接口，提供渲染能力和单位转换
         /// </summary>
         public IRenderContext RenderContext { get; set; }

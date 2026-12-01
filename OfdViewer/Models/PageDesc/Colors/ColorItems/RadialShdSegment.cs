@@ -7,6 +7,8 @@ namespace OFDViewer.Models.PageDesc.Colors.ColorItems
     /// </summary>
     public class RadialShdSegment
     {
+        private double _position;
+
         /// <summary>
         /// 此段的颜色, 应使用基本颜色
         /// 必选
@@ -24,6 +26,13 @@ namespace OFDViewer.Models.PageDesc.Colors.ColorItems
         /// 可选
         /// </summary>
         [XmlAttribute("Position")]
-        public double Position { get; set; }
+        public double Position
+        {
+            get => _position;
+            set { _position = value; PositionSpecified = true; }
+        }
+
+        [XmlIgnore]
+        public bool PositionSpecified { get; set; }
     }
 }

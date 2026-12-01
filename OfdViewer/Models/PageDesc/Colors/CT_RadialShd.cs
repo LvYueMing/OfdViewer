@@ -109,7 +109,7 @@ namespace OFDViewer.Models.PageDesc.Colors
         [XmlAttribute("Extend")]
         public string ExtendString
         {
-            get => Extend.ToString();
+            get => EnumHelper.GetEnumDesc(Extend);
             set => Extend = EnumHelper.ParseEnum<RadialShdExtend>(value);
         }
 

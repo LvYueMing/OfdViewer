@@ -82,7 +82,7 @@ namespace OFDViewer.Models.PageDesc.Colors
         }
 
         [XmlIgnore]
-        public PatternRelativeTo RelativeTo { get; set; }
+        public PatternRelativeTo RelativeTo { get; set; } = PatternRelativeTo.Object;
 
 
         /// <summary>
