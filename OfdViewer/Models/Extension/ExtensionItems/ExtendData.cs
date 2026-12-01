@@ -19,7 +19,7 @@ namespace OFDViewer.Models.Extension.ExtensionItems
         [XmlText(DataType = "string")]
         public string Path
         {
-            get => Loc?.ToString();
+            get => Loc?.XmlPath;
             set => Loc = string.IsNullOrEmpty(value) ? null : new ST_Loc(value);
         }
 

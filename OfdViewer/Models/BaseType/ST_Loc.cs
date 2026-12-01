@@ -17,12 +17,13 @@ namespace OFDViewer.Models.BaseType
         /// <summary>
         /// XML文本序列化属性
         /// </summary>
-        [XmlText]
+        [XmlIgnore]
         public string Path
         {
             get => _path;
             set
             {
+                IsPackageRooted = value?.StartsWith('/') == true || value?.StartsWith('\\') == true;
                 if (string.IsNullOrEmpty(value) || value == ".")
                 {
                     _path = ".";
@@ -45,6 +46,17 @@ namespace OFDViewer.Models.BaseType
             }
         }
 
+        /// <summary>
+        /// XML 中的路径写法，保留表示从包根目录开始的斜杠。
+        /// </summary>
+        [XmlText]
+        public string XmlPath
+        {
+            get => IsPackageRooted ? "/" + _path : _path;
+            set => Path = value;
+        }
+
+        internal bool IsPackageRooted { get; private set; }
 
         // C# 10+ 支持 struct 的无参数构造函数
         public ST_Loc()

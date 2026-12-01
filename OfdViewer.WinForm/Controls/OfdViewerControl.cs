@@ -563,6 +563,8 @@ namespace OfdViewer.WinForm.Controls
             
             // 添加到工具栏
             _toolStrip.Items.Add(openButton);
+            _toolStrip.Items.Add(CreateAttachmentMenu());
+            _toolStrip.Items.Add(CreateCustomTagMenu());
             _toolStrip.Items.Add(prevButton);
             _toolStrip.Items.Add(nextButton);
             _toolStrip.Items.Add(new ToolStripSeparator());

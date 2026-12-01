@@ -81,11 +81,14 @@
 
 **验收结果**　从 OFD 包重开嵌入字体样本，核对单段映射和第二段的一对一、多对一、一对多映射。整页像素与显式写出预期字符的对照页一致，并验证字形替换前后的页面有差异。[渲染回归测试](../../OfdViewer.Test/RenderEffectsTests.cs)
 
-### 附件、标引与扩展（已支持索引读写，按索引使用内容仍待完善）
+### 附件、标引与扩展（已修复，已通过回归）
 
-**已核验**　读取器解析三类索引，可从附件索引枚举附件记录。保存时三类索引均由 `PackageParts` 写出。现有回归覆盖首次保存附件原始字节与标引正文，以及关闭读取器后另存时逐条目字节一致。[读取器](../../OfdViewer/Parse/OFDReader.cs) · [包条目写出](../../OfdViewer/Parse/PackageParts.cs) · [保存回归测试](../../OfdViewer.Test/PackagePreservationTests.cs)
+**原因与修复**
 
-**验收条件**　重开后从附件列表选择一项，按其 `FileLoc` 提取并比对原始字节。从自定义标引定位对应页面对象。用含扩展正文的样本另存并重开，核对索引和正文。移除一个被引用文件后，检查能否报告缺失目标的具体包内路径。
+- **附件和标引**　旧代码读取索引后没有继续解析其目标。现在按索引所在目录解析相对路径，按包根目录解析以斜杠开头的路径。WinForms 的“附件”菜单可提取原始字节，“标引”菜单可跳到图元所在页，核心库可返回对应页面图元。缺失条目会报告具体包内路径。[索引读取与定位](../../OfdViewer/Parse/OFDDocument.Metadata.cs) · [WinForms 菜单](../../OfdViewer.WinForm/Controls/OfdViewerControl.Metadata.cs)
+- **扩展数据**　旧模型将任意类型的 `Data` 映射为 XML 文本，导致扩展索引无法正常序列化。现在按 XML 节点保存内联内容及命名空间，并可通过 `ExtendData` 读取外部正文。另存沿用原始包条目的保留流程。[扩展模型](../../OfdViewer/Models/Extension/ExtensionItems/Data.cs) · [包条目写出](../../OfdViewer/Parse/PackageParts.cs)
+
+**验收结果**　两种读取模式均通过附件字节、嵌套页面图元定位、缺失路径和扩展数据另存回归。修改扩展索引后重开，内联混合 XML 和外部正文仍保留。发票样本附件已与原包逐字节比对。该样本的标引正文存在非法 XML 命名空间写法，读取时会报告正文所在的包内路径。[保存与提取回归](../../OfdViewer.Test/PackagePreservationTests.cs)
 
 ## P1 电子签名验签与电子签章验签
 

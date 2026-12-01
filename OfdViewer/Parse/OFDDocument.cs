@@ -26,7 +26,7 @@ namespace OFDViewer.Parse
     /// 7. 其他资源文件
     /// </remarks>
     /// </summary>
-    public class OFDDocument
+    public partial class OFDDocument
     {
         /// <summary>
         /// 文档主描述文件（Document.xml），定义页面尺寸、页面总数、文档结构等属性
@@ -326,7 +326,7 @@ namespace OFDViewer.Parse
 
                 // 解析时：从 Document.CustomTags 读取
                 if (!string.IsNullOrEmpty(Document?.CustomTags.Path) && Document.CustomTags.Path != ".")
-                    return Document.CustomTags.GetAbsolutePath(DocDirectoryPath).Path;
+                    return Document.CustomTags.IsPackageRooted ? Document.CustomTags.Path : Document.CustomTags.GetAbsolutePath(DocDirectoryPath).Path;
 
                 // 新建时：使用默认路径
                 if (string.IsNullOrEmpty(DocDirectoryPath))
@@ -377,7 +377,7 @@ namespace OFDViewer.Parse
 
                 // 解析时：从 Document.Extensions 读取
                 if (!string.IsNullOrEmpty(Document?.Extensions.Path) && Document.Extensions.Path != ".")
-                    return Document.Extensions.GetAbsolutePath(DocDirectoryPath).Path;
+                    return Document.Extensions.IsPackageRooted ? Document.Extensions.Path : Document.Extensions.GetAbsolutePath(DocDirectoryPath).Path;
 
                 // 新建时：使用默认路径
                 if (string.IsNullOrEmpty(DocDirectoryPath))
@@ -428,7 +428,7 @@ namespace OFDViewer.Parse
 
                 // 解析时：从 Document.Attachments 读取
                 if (!string.IsNullOrEmpty(Document?.Attachments.Path) && Document.Attachments.Path != ".")
-                    return Document.Attachments.GetAbsolutePath(DocDirectoryPath).Path;
+                    return Document.Attachments.IsPackageRooted ? Document.Attachments.Path : Document.Attachments.GetAbsolutePath(DocDirectoryPath).Path;
 
                 // 新建时：使用默认路径
                 if (string.IsNullOrEmpty(DocDirectoryPath))

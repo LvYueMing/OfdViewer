@@ -15,7 +15,7 @@ namespace OFDViewer.Models.CustomTag
         [XmlElement("SchemaLoc", IsNullable = true)]
         public string SchemaLocString
         {
-            get => SchemaLoc.ToString();
+            get => SchemaLoc.XmlPath ?? string.Empty;
             set => SchemaLoc = string.IsNullOrEmpty(value) ? null : value;
         }
 
@@ -30,7 +30,7 @@ namespace OFDViewer.Models.CustomTag
         [XmlElement("FileLoc", IsNullable = false)]
         public string FileLocString
         {
-            get => FileLoc.ToString();
+            get => FileLoc.XmlPath;
             set => FileLoc = value;
         }
 
@@ -43,5 +43,11 @@ namespace OFDViewer.Models.CustomTag
         /// </summary>
         [XmlAttribute("NameSpace", DataType = "string")]
         public string NameSpace { get; set; }
+
+        /// <summary>
+        /// 标准正文定义的自定义标引类型标识。
+        /// </summary>
+        [XmlAttribute("TypeID")]
+        public string? TypeID { get; set; }
     }
 }

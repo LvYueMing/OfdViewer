@@ -18,7 +18,7 @@ namespace OFDViewer.Models.Attachment
         [XmlRequired(ErrorMsg = "FileLoc 必选元素为必选项，且不能为空")]
         public string FileLocString
         {
-            get => FileLoc.ToString();
+            get => FileLoc.XmlPath;
             set => FileLoc = value;
         }
 
