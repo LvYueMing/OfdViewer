@@ -1,4 +1,5 @@
-﻿using System.Security.Cryptography;
+using OfdViewer.ESeal.Abstractions.Models;
+using OfdViewer.ESeal.Parsers.Common;
 
 namespace OFDViewer.Utils
 {
@@ -9,39 +10,25 @@ namespace OFDViewer.Utils
     public class SignedValueHandler : IDisposable
     {
         // 核心映射对象：存储签名的二进制数据
-        private byte[] _signedBytes;
+        private byte[]? _signedBytes;
         // 标记是否已释放内存（密码安全要求：敏感数据及时清理）
         private bool _disposed = false;
 
         /// <summary>
-        /// 从文件读取SignedValue.dat，映射为byte[]
+        /// 从文件读取 SignedValue.dat 原始字节；加载不代表验签，须另行调用 Verify。
         /// </summary>
         /// <param name="filePath">文件路径</param>
         /// <exception cref="FileNotFoundException">文件不存在</exception>
         /// <exception cref="UnauthorizedAccessException">文件权限不足</exception>
         public void LoadFromFile(string filePath)
         {
+            ObjectDisposedException.ThrowIf(_disposed, this);
             if (string.IsNullOrEmpty(filePath))
                 throw new ArgumentNullException(nameof(filePath));
             if (!File.Exists(filePath))
                 throw new FileNotFoundException("签名文件不存在", filePath);
 
-            // 1. 校验文件权限（密码安全要求：仅允许当前用户读写）
-            var fileInfo = new FileInfo(filePath);
-            if (!fileInfo.IsReadOnly && fileInfo.Attributes.HasFlag(FileAttributes.Normal))
-            {
-                // 可选：设置文件为只读，防止篡改
-                fileInfo.IsReadOnly = true;
-            }
-
-            // 2. 安全读取为byte[]（核心映射）
             _signedBytes = File.ReadAllBytes(filePath);
-
-            // 3. 可选：验证文件完整性（密码安全要求：防止签名被篡改）
-            if (!VerifySignatureIntegrity(_signedBytes))
-            {
-                throw new CryptographicException("签名文件已被篡改，不符合密码安全要求");
-            }
         }
 
         /// <summary>
@@ -51,6 +38,7 @@ namespace OFDViewer.Utils
         /// <param name="signedBytes">签名二进制数据</param>
         public void SaveToFile(string filePath, byte[] signedBytes)
         {
+            ObjectDisposedException.ThrowIf(_disposed, this);
             if (string.IsNullOrEmpty(filePath))
                 throw new ArgumentNullException(nameof(filePath));
             if (signedBytes == null || signedBytes.Length == 0)
@@ -78,6 +66,7 @@ namespace OFDViewer.Utils
         /// <returns>签名二进制数据的副本（避免外部直接修改内部数据）</returns>
         public byte[] GetSignedBytes()
         {
+            ObjectDisposedException.ThrowIf(_disposed, this);
             if (_signedBytes == null)
                 throw new InvalidOperationException("未加载签名文件");
 
@@ -88,21 +77,16 @@ namespace OFDViewer.Utils
         }
 
         /// <summary>
-        /// 可选：验证签名数据完整性（密码安全要求）
+        /// 使用原文原始字节和外部信任材料验证已加载的签名；不负责 OFD 包引用摘要。
         /// </summary>
-        /// <param name="signedBytes">签名数据</param>
-        /// <returns>是否完整</returns>
-        private bool VerifySignatureIntegrity(byte[] signedBytes)
-        {
-            // 示例：通过SHA256哈希验证（实际需按密码规范实现）
-            using (var sha256 = SHA256.Create())
-            {
-                // 此处可替换为预定义的签名哈希值（从安全配置读取）
-                byte[] expectedHash = Convert.FromBase64String("预定义的签名哈希值");
-                byte[] actualHash = sha256.ComputeHash(signedBytes);
-                return CryptographicOperations.FixedTimeEquals(actualHash, expectedHash);
-            }
-        }
+        /// <param name="original">被签名原文的完整原始字节，OFD 场景中为签名描述 XML。</param>
+        /// <param name="options">可信根、中间证书及 CRL；原始签名还须提供签名者证书。</param>
+        /// <param name="signatureMethod">原始签名所需的算法 OID，CMS 和 V4 可从封装取得算法。</param>
+        /// <returns>各必要环节均通过才有效的密码学验证结果。</returns>
+        /// <exception cref="InvalidOperationException">尚未加载签名文件。</exception>
+        /// <exception cref="ObjectDisposedException">处理器已经释放。</exception>
+        public SignatureVerificationResult Verify(byte[] original, SignatureVerificationOptions? options = null,
+            string? signatureMethod = null) => SignedValueVerifier.Verify(GetSignedBytes(), original, options, signatureMethod);
 
         /// <summary>
         /// 密码安全要求：释放时清空敏感内存
@@ -113,6 +97,9 @@ namespace OFDViewer.Utils
             GC.SuppressFinalize(this);
         }
 
+        /// <summary>
+        /// 清空已加载的签名字节并标记释放状态。
+        /// </summary>
         protected virtual void Dispose(bool disposing)
         {
             if (_disposed) return;

@@ -167,6 +167,9 @@ namespace OFDViewer.Parse
 
 
             var doc = new OFDDocument(docFilePath);
+            // 在检查文件是否存在前保留入口声明，使验签能够诊断缺失的签名索引。
+            if (!string.IsNullOrWhiteSpace(signsFilePath) && signsFilePath != ".")
+                doc.SignatureIndexPath = signsFilePath;
 
             // 保存归档引用，用于延迟加载资源文件
             // 不立即加载资源文件，等待使用时再从归档读取

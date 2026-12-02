@@ -184,10 +184,25 @@ internal sealed class PackageParts
         }
         if (detachFiles)
         {
+            // 验签需要全部原始条目，包括已建模 XML 和已加载的签名值。
+            // 字典独立于可编辑模型；二进制数组复制后不受 SignDocument 的修改影响。
+            Dictionary<string, byte[]>? signatureSource = null;
+            // 无签名文档不创建额外视图，避免预览普通文件时无谓保留二进制副本。
+            if (root.Docs.Any(doc => doc.SignatureIndexPath != null))
+            {
+                // 已建模 XML 仍使用原始编码字节，路径比较与 ZIP 条目一致，区分大小写。
+                signatureSource = new Dictionary<string, byte[]>(root.OriginalXml, StringComparer.Ordinal);
+                // 附加条目可能被签名引用，只保留数组引用，不再复制其完整内容。
+                foreach (var (path, data) in root.AdditionalFiles) signatureSource.TryAdd(path, data);
+                // 模型暴露的二进制数组可被就地编辑，复制后保证验签视图不随模型修改。
+                foreach (var (path, data) in binaries) signatureSource.TryAdd(path, (byte[])data.Clone());
+            }
             foreach (var doc in root.Docs)
             {
                 doc.ResourceArchive = null;
                 doc.DetachedFiles = root.AdditionalFiles;
+                // 多个子文档共享同一原包视图，允许签名引用跨文档条目且不重复占用内存。
+                doc.SignatureSourceFiles = signatureSource;
             }
         }
     }

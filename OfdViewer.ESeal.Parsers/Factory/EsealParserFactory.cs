@@ -29,6 +29,8 @@ namespace OfdViewer.ESeal.Parsers.Factory
         static EsealParserFactory()
         {
             Register("Default", () => new DefaultEsealParser());
+            // 标准 V4 与章图后备解析器共用工厂入口，识别成功后仍须显式执行验签。
+            Register("StandardV4", () => new StandardEsealParser());
         }
 
         /// <summary>

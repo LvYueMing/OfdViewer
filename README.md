@@ -18,7 +18,7 @@ OFD Viewer 是一个基于 .NET 的 OFD（Open Fixed-layout Document）文档处
 - 电子签章抽象、默认解析器和厂商解析器扩展机制
 - Windows Forms 文档查看控件
 
-电子签章模块按格式解析 V4 电子签章和 DER 整数对签名。国脉发票样本使用标准 V4 结构。密码学验签仍待实现。
+电子签章模块支持 CMS 普通签名、外置证书的原始签名，以及 GB/T 38540—2020 V4 电子签章验签。支持 SM2/SM3、RSA/SHA256 和 ECDSA/SHA256；包内引用支持 MD5、SHA1、SHA256 和 SM3。国脉发票样本使用标准 V4 结构。签名生成尚未实现。
 
 ## 三、项目结构
 
@@ -58,6 +58,34 @@ dotnet build OfdViewer/OfdViewer.csproj --configuration Debug
 ```
 
 ## 六、使用示例
+
+### 验证电子签名与电子签章
+
+```csharp
+using OFDViewer.Parse;
+using OfdViewer.ESeal.Abstractions.Models;
+
+using var reader = new OFDReader("signed.ofd");
+var document = reader.ParseOFDDocument().DefaultOFDDocument;
+var options = new SignatureVerificationOptions
+{
+    TrustedRoots = new[] { File.ReadAllBytes("trusted-root.cer") },
+    IntermediateCertificates = new[] { File.ReadAllBytes("intermediate.cer") },
+    CertificateRevocationLists = new[] { File.ReadAllBytes("issuer.crl") }
+};
+foreach (var result in document.VerifySignatures(options))
+{
+    Console.WriteLine($"{result.SignaturePath}: {result.IsValid}");
+    foreach (var check in result.Checks)
+        Console.WriteLine($"{check.Stage} {check.Target}: {check.Status} {check.Message}");
+}
+```
+
+验证按包内原始字节计算引用摘要，并分别核验签名值、制章签名、用章授权、有效期、公钥用途、证书链和 CRL。`TrustedRoots` 为空时使用系统当前用户的信任根；签名封装内的根证书不会自动成为可信根。原始签名不含证书时，额外设置 `SignerCertificate`，算法取自签名描述中的 OID。
+
+`IsValid` 仅在所有必要环节均通过时为 `true`。检查结果区分 `Valid`、`Invalid` 和 `NotVerified`。缺少有效 CRL、未知格式或算法、V4 时间戳及尚未支持的关键扩展均不能得到验签成功；当前不自动下载吊销材料，不支持 GM/T 0031 旧版签章记录。章图可显示不代表验签通过。
+
+验签针对读取时的原始包，不覆盖尚未保存的模型修改；编辑后应保存并重新打开再验证。`ParseOFDDocument(false)` 模式须保持读取器打开。无签名时返回空列表，不能将空列表解释为“签名有效”。独立 V4 记录可使用 `StandardEsealParser(options).ValidateAsync(signedValue, signatureXmlBytes)`；其中 `signedValue` 为完整签章值，第二个参数为签名描述原始字节，包内引用摘要仍须通过文档入口验证。`SignedValueHandler.LoadFromFile` 仅加载字节，后续调用 `Verify` 才执行密码学验证。
 
 ### 读取 OFD 文档
 
